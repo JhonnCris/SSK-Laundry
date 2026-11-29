@@ -30,6 +30,7 @@ firebase-service-account*.json
 
 # local-only database connection / dumps (never commit)
 /.env.tidb
+/.env.uat
 /data.sql
 *.sql
 /vercel.env
