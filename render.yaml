@@ -1,0 +1,59 @@
+services:
+  - type: web
+    name: ssk-laundry-uat
+    runtime: docker
+    region: singapore
+    plan: free
+    branch: release/preproduction-readiness
+    healthCheckPath: /up
+    envVars:
+      - key: APP_NAME
+        value: SSK Laba Dami UAT
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+      - key: DB_CONNECTION
+        value: mysql
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_DATABASE
+        value: ssk_laundry_uat
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: MYSQL_ATTR_SSL_CA
+        value: /etc/ssl/certs/ca-certificates.crt
+      - key: SESSION_DRIVER
+        value: database
+      - key: SESSION_ENCRYPT
+        value: "true"
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: CACHE_STORE
+        value: database
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: APP_CONFIG_CACHE
+        value: /tmp/laravel-cache/config.php
+      - key: APP_EVENTS_CACHE
+        value: /tmp/laravel-cache/events.php
+      - key: APP_PACKAGES_CACHE
+        value: /tmp/laravel-cache/packages.php
+      - key: APP_ROUTES_CACHE
+        value: /tmp/laravel-cache/routes.php
+      - key: APP_SERVICES_CACHE
+        value: /tmp/laravel-cache/services.php
+      - key: VIEW_COMPILED_PATH
+        value: /tmp/laravel-storage/framework/views

@@ -58,7 +58,7 @@ return [
             'ignore_exceptions' => false,
         ],
 
-        'audit' => env('VERCEL') ? [
+        'audit' => env('VERCEL') || env('LOG_CHANNEL') === 'stderr' ? [
             'driver' => 'monolog',
             'level' => 'info',
             'handler' => StreamHandler::class,
