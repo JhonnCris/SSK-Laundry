@@ -15,7 +15,7 @@ FROM php:8.2-apache-bookworm
 WORKDIR /var/www/html
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git libicu-dev libonig-dev libzip-dev unzip \
+    && apt-get install -y --no-install-recommends ca-certificates git libicu-dev libonig-dev libzip-dev unzip \
     && docker-php-ext-install bcmath intl mbstring pdo_mysql zip \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
