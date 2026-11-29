@@ -1,3 +1,10 @@
+FROM composer:2 AS dependencies
+
+WORKDIR /app
+
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --prefer-dist --no-interaction --no-scripts --optimize-autoloader
+
 FROM node:22-bookworm-slim AS frontend
 
 WORKDIR /app
@@ -8,6 +15,7 @@ RUN npm ci
 COPY resources ./resources
 COPY public ./public
 COPY vite.config.js ./
+COPY --from=dependencies /app/vendor ./vendor
 RUN npm run build
 
 FROM php:8.2-apache-bookworm
@@ -22,7 +30,7 @@ RUN apt-get update \
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY composer.json composer.lock ./
-RUN composer install --no-dev --prefer-dist --no-interaction --no-scripts --optimize-autoloader
+COPY --from=dependencies /app/vendor ./vendor
 
 COPY . .
 COPY --from=frontend /app/public/build ./public/build
