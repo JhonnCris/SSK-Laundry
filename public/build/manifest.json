@@ -1,0 +1,31 @@
+{
+  "_index-C6xHUsg2.js": {
+    "file": "assets/index-C6xHUsg2.js",
+    "name": "index",
+    "isDynamicEntry": true
+  },
+  "resources/css/app.css": {
+    "file": "assets/app-BdmvPJaA.css",
+    "src": "resources/css/app.css",
+    "isEntry": true
+  },
+  "resources/css/auth.css": {
+    "file": "assets/auth-BPBUV-A_.css",
+    "src": "resources/css/auth.css",
+    "isEntry": true
+  },
+  "resources/css/welcome.css": {
+    "file": "assets/welcome-CP01fU-6.css",
+    "src": "resources/css/welcome.css",
+    "isEntry": true
+  },
+  "resources/js/app.js": {
+    "file": "assets/app-CPgOutVs.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true,
+    "dynamicImports": [
+      "_index-C6xHUsg2.js"
+    ]
+  }
+}
