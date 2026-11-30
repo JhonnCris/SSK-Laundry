@@ -5,7 +5,7 @@
 - The revised workspace is isolated from the original project. The original logo remains byte-for-byte identical to its reference copy.
 - Git safeguards exclude local environment files, UAT configuration, database exports, SQLite files, generated caches, logs, and dependencies.
 - The project is published to the `release/preproduction-readiness` branch of <https://github.com/JhonnCris/SSK-Laundry>.
-- Latest source commit: `7a7f3176792f823204a6babe751b7bc248ba22b2` (`Ensure Render image includes TLS CA bundle`).
+- Latest source commit before the runtime correction: `2b83fd46eb58e79d84a476f763ff9bd99f997ba2` (`Fix Render frontend dependency build`).
 - GitHub Actions PHP 8.2 tests and linter completed successfully for the earlier application commit `f2c2d0cd3ba050df524d427a7f88cc7a0b0cbdaf`. The later Render-only configuration commits have not been revalidated in this checkpoint.
 - TiDB Cloud UAT configuration exists only in ignored local `.env.uat`; it is not tracked by Git.
 - TiDB DNS resolution, TLS negotiation, and Laravel MySQL connectivity were verified.
@@ -30,7 +30,7 @@ Vercel Hobby was not used because its current terms restrict it to personal, non
 - Render's new-web-service form is prepared for `ssk-laundry-uat`, using the revised repository and `release/preproduction-readiness` branch, Docker runtime, Singapore region, and Free plan.
 - Advanced settings are prepared with health check `/up`, repository-root build context, `Dockerfile`, no command override, and Auto-Deploy enabled. Render Free does not allow the pre-deploy command, so migrations cannot run automatically.
 - The Docker image now explicitly installs `ca-certificates`; TiDB TLS uses `/etc/ssl/certs/ca-certificates.crt`.
-- The Render service has been created, but its first deployment failed before application startup. No successful runtime, HTTPS, health-check, or hosted validation result exists yet.
+- The Render service has been created. The Vite build correction progressed into application startup, but the deployment failed its `/up` health check. No successful runtime, HTTPS, or hosted validation result exists yet.
 - `APP_URL` must be the exact Render-assigned HTTPS URL after service creation. Do not substitute a provisional value.
 - Rotate the TiDB UAT password before deployment, then manually update the corresponding protected Render variable. Do not expose the replacement value in source control, logs, or documentation.
 
@@ -39,6 +39,11 @@ Vercel Hobby was not used because its current terms restrict it to personal, non
 - The first Render deployment from `7a7f317` failed during the frontend `npm run build` step. The build log identified the root cause: `resources/css/app.css` imports Flux CSS from Composer's `vendor/livewire/flux` package, but the frontend Docker stage did not contain `vendor/`.
 - The Dockerfile now installs production Composer dependencies in a dedicated `dependencies` stage and copies that stage's `vendor/` directory into both the frontend and final PHP stages. This preserves the existing Flux integration instead of removing its required stylesheet import.
 - Local `npm run build` completed successfully with 49 transformed modules. Docker is not installed locally, so the Render rebuild is the required container-level verification.
+- Render deployment `dep-dc6bcsa9lscs738ac030` from `2b83fd4` passed the former Vite stage and started Apache on port 10000, but `/up` returned HTTP 500. The displayed `Target class [view] does not exist` exception was a secondary error while Laravel attempted to render the original bootstrap failure.
+- Root cause: the runtime creates the configured `/tmp/laravel-cache` directory as root, but Apache runs PHP as `www-data`. Laravel must write its services manifest at startup because the image intentionally excludes stale cache manifests; that write cannot succeed without ownership being transferred. In addition, the final Composer command suppressed package discovery, leaving the production image without the package manifest required to register Composer-provided packages.
+- Implemented correction: the final image now runs Composer's normal post-autoload package discovery, copies the generated package manifest to the configured temporary cache path, and assigns both temporary Laravel cache and compiled-view directories to `www-data` before Apache starts. The change does not alter credentials, migrations, seeders, or UAT data.
+- The GitHub Actions workflow now includes an Ubuntu Docker-image build step so the container build is independently checked before Render receives a deployment.
+- Validation before push: Composer's production lock-file dry run completed, and `npm run build` completed with 49 transformed modules. The local Artisan bootstrap check remains blocked by the pre-existing local vendor/autoloader inconsistency; it was not repaired locally to preserve the development environment. The GitHub Actions Linux Docker build and the next Render deployment are the pending production-container validations.
 
 ## Exact next steps for Render pre-production deployment
 
