@@ -6,7 +6,7 @@
 - Git safeguards exclude local environment files, UAT configuration, database exports, SQLite files, generated caches, logs, and dependencies.
 - The project is published to the `release/preproduction-readiness` branch of <https://github.com/JhonnCris/SSK-Laundry>.
 - Latest source commit before the runtime correction: `2b83fd46eb58e79d84a476f763ff9bd99f997ba2` (`Fix Render frontend dependency build`).
-- GitHub Actions PHP 8.2 tests and linter completed successfully for the earlier application commit `f2c2d0cd3ba050df524d427a7f88cc7a0b0cbdaf`. The later Render-only configuration commits have not been revalidated in this checkpoint.
+- GitHub Actions PHP 8.2 tests and linter completed successfully for the earlier application commit `f2c2d0cd3ba050df524d427a7f88cc7a0b0cbdaf`. On Nov 30, 2026, the `tests` and `linter` workflows for `ebead85` completed successfully; the tests workflow included the new Ubuntu Docker-image build step.
 - TiDB Cloud UAT configuration exists only in ignored local `.env.uat`; it is not tracked by Git.
 - TiDB DNS resolution, TLS negotiation, and Laravel MySQL connectivity were verified.
 - The `ssk_laundry_uat` database existed empty before initialization. All 23 normal forward migrations now show as applied. No destructive migration command was used.
@@ -30,7 +30,8 @@ Vercel Hobby was not used because its current terms restrict it to personal, non
 - Render's new-web-service form is prepared for `ssk-laundry-uat`, using the revised repository and `release/preproduction-readiness` branch, Docker runtime, Singapore region, and Free plan.
 - Advanced settings are prepared with health check `/up`, repository-root build context, `Dockerfile`, no command override, and Auto-Deploy enabled. Render Free does not allow the pre-deploy command, so migrations cannot run automatically.
 - The Docker image now explicitly installs `ca-certificates`; TiDB TLS uses `/etc/ssl/certs/ca-certificates.crt`.
-- The Render service has been created. The Vite build correction progressed into application startup, but the deployment failed its `/up` health check. No successful runtime, HTTPS, or hosted validation result exists yet.
+- The Render service is Live at <https://ssk-laundry-uat.onrender.com>. Render deployment `dep-dc6bt6gjo6nc73dn1ln0` for `ebead85` succeeded after 32 seconds.
+- Verified hosted checks: HTTPS `/up` returned HTTP 200; Laravel rendered the health response; the public homepage loaded with the established branding; and an unauthenticated request to `/dashboard` redirected to `/login` (HTTP 302). No hosted authenticated workflow, TiDB transaction, or session-persistence test has yet been recorded.
 - `APP_URL` must be the exact Render-assigned HTTPS URL after service creation. Do not substitute a provisional value.
 - Rotate the TiDB UAT password before deployment, then manually update the corresponding protected Render variable. Do not expose the replacement value in source control, logs, or documentation.
 
@@ -45,6 +46,7 @@ Vercel Hobby was not used because its current terms restrict it to personal, non
 - The GitHub Actions workflow now includes an Ubuntu Docker-image build step so the container build is independently checked before Render receives a deployment.
 - Validation before push: Composer's production lock-file dry run completed, and `npm run build` completed with 49 transformed modules. The local Artisan bootstrap check remains blocked by the pre-existing local vendor/autoloader inconsistency; it was not repaired locally to preserve the development environment. The GitHub Actions Linux Docker build and the next Render deployment are the pending production-container validations.
 - Render deployment `dep-dc6bsfbrjlhs739simhg` from `ce301f0` correctly reached Composer package discovery but failed during image build with `Please provide a valid cache path.` The failure is isolated to ordering: `.dockerignore` excludes `storage/framework`, while the Dockerfile created Laravel's compiled-view directory after Composer invoked `artisan package:discover`. The next minimal correction creates writable Laravel directories before package discovery. No environment-variable, credential, database, migration, or seeder change is required.
+- Render deployment `dep-dc6bt6gjo6nc73dn1ln0` from `ebead85` confirmed the correction: the Linux Docker build, Composer package discovery, application startup, and Render `/up` health check completed successfully.
 
 ## Exact next steps for Render pre-production deployment
 
