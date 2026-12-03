@@ -49,7 +49,7 @@ it('includes cleaning-due machines in the admin attention data', function () {
         ->assertJsonPath('machines_attention.0.id', $machine->id);
 });
 
-it('records explicit repeated drop-off uses once per submission token', function () {
+it('stores repeated drop-off machine plans without recording maintenance use', function () {
     $user = User::factory()->create(['role' => 'staff']);
     $staff = Staff::create(['name' => $user->name, 'email' => $user->email, 'password' => $user->password]);
     DB::table('staff_attendance')->insert(['staff_id' => $staff->id, 'clock_in' => now(), 'work_date' => today(), 'created_at' => now(), 'updated_at' => now()]);
@@ -68,24 +68,57 @@ it('records explicit repeated drop-off uses once per submission token', function
 
     $this->actingAs($user)->postJson($endpoint, [
         'machine_uses' => [['machine_id' => $machine->id, 'uses' => 2]],
-        'client_token' => 'drop-off-first-use-token',
     ])->assertOk();
-
-    expect($machine->fresh()->lifetime_usage_count)->toBe(2)
-        ->and($machine->fresh()->remaining_maintenance_uses)->toBe(10)
-        ->and(TransactionMachine::where('laundry_transaction_id', $transaction->id)->value('usage_count'))->toBe(2);
 
     $this->actingAs($user)->postJson($endpoint, [
         'machine_uses' => [['machine_id' => $machine->id, 'uses' => 2]],
-        'client_token' => 'drop-off-first-use-token',
-    ])->assertStatus(409);
-
-    $this->actingAs($user)->postJson($endpoint, [
-        'machine_uses' => [['machine_id' => $machine->id, 'uses' => 1]],
-        'client_token' => 'drop-off-second-use-token',
     ])->assertOk();
 
-    expect($machine->fresh()->lifetime_usage_count)->toBe(3)
-        ->and($machine->fresh()->remaining_maintenance_uses)->toBe(9)
-        ->and(TransactionMachine::where('laundry_transaction_id', $transaction->id)->value('usage_count'))->toBe(3);
+    expect($machine->fresh()->lifetime_usage_count)->toBe(0)
+        ->and($machine->fresh()->remaining_maintenance_uses)->toBe(12)
+        ->and(TransactionMachine::where('laundry_transaction_id', $transaction->id)->value('usage_count'))->toBe(0)
+        ->and(TransactionMachine::where('laundry_transaction_id', $transaction->id)->value('planned_usage_count'))->toBe(2);
+});
+
+it('commits saved drop-off machine plans while marking an order ready exactly once', function () {
+    $user = User::factory()->create(['role' => 'staff']);
+    $staff = Staff::create(['name' => $user->name, 'email' => $user->email, 'password' => $user->password]);
+    DB::table('staff_attendance')->insert(['staff_id' => $staff->id, 'clock_in' => now(), 'work_date' => today(), 'created_at' => now(), 'updated_at' => now()]);
+    $customer = Customer::create(['name' => 'Ready Transition', 'contact_number' => '09000000004']);
+    $transaction = LaundryTransaction::create([
+        'customer_id' => $customer->id,
+        'handled_by' => $staff->id,
+        'transaction_type' => 'drop_off',
+        'status' => 'processing',
+        'payment_status' => 'unpaid',
+        'subtotal' => 0,
+        'total_amount' => 0,
+    ]);
+    $machine = Machine::create(['name' => 'Ready Washer', 'type' => 'washer', 'size' => 'giant', 'status' => 'available', 'remaining_maintenance_uses' => 12]);
+    TransactionMachine::create([
+        'laundry_transaction_id' => $transaction->id,
+        'machine_id' => $machine->id,
+        'minutes' => 0,
+        'price' => 0,
+        'usage_count' => 0,
+        'planned_usage_count' => 2,
+    ]);
+
+    $endpoint = "/ajax/staff/transactions/{$transaction->id}/status";
+
+    $this->actingAs($user)->patchJson($endpoint, [
+        'status' => 'ready_for_pickup',
+    ])->assertOk();
+
+    expect($transaction->fresh()->status)->toBe('ready_for_pickup')
+        ->and($machine->fresh()->lifetime_usage_count)->toBe(2)
+        ->and($machine->fresh()->remaining_maintenance_uses)->toBe(10)
+        ->and(TransactionMachine::where('laundry_transaction_id', $transaction->id)->value('usage_count'))->toBe(2);
+
+    $this->actingAs($user)->patchJson($endpoint, [
+        'status' => 'ready_for_pickup',
+    ])->assertOk();
+
+    expect($machine->fresh()->lifetime_usage_count)->toBe(2)
+        ->and($machine->fresh()->remaining_maintenance_uses)->toBe(10);
 });

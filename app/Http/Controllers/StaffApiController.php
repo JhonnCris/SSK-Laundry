@@ -231,6 +231,7 @@ class StaffApiController extends Controller
             'machines' => ['nullable', 'array', 'max:20'],
             'machines.*.machine_id' => ['required', 'integer', 'distinct', 'exists:machines,id'],
             'machines.*.minutes' => ['nullable', 'integer', 'min:0', 'max:240'],
+            'machines.*.uses' => ['nullable', 'integer', 'min:1', 'max:12'],
             'pay_later' => ['nullable', 'boolean'],
             'load_weight_kg' => ['nullable', 'numeric', 'min:0', 'max:50'],
             'detergent_item_id' => ['nullable', 'integer', 'exists:inventory_items,id'],
@@ -310,6 +311,7 @@ class StaffApiController extends Controller
                 }
 
                 $usages = [];
+                $dropOffPlans = [];
                 if ($data['transaction_type'] === 'self_service') {
                     $rates = MachineRate::query()->get();
                     foreach ($data['machines'] as $line) {
@@ -330,6 +332,16 @@ class StaffApiController extends Controller
                             ]);
                         }
                         $usages[] = ['machine' => $machine, 'type' => $machine->type, 'minutes' => $minutes, 'price' => (float) $rate->price];
+                    }
+                } elseif (! empty($data['machines'])) {
+                    foreach ($data['machines'] as $line) {
+                        $machine = Machine::query()->lockForUpdate()->findOrFail($line['machine_id']);
+                        if ($machine->status !== 'available') {
+                            throw ValidationException::withMessages([
+                                'machines' => "{$machine->name} is not available right now. Pick another machine.",
+                            ]);
+                        }
+                        $dropOffPlans[] = ['machine' => $machine, 'uses' => (int) ($line['uses'] ?? 1)];
                     }
                 }
 
@@ -392,7 +404,7 @@ class StaffApiController extends Controller
                 $txn = LaundryTransaction::query()->create([
                     'customer_id' => $customer->id,
                     'basket_tag_id' => $basketId,
-                    'machine_id' => $usages[0]['machine']->id ?? null,
+                    'machine_id' => $usages[0]['machine']->id ?? $dropOffPlans[0]['machine']->id ?? null,
                     'machine_time_slot_id' => null,
                     'service_id' => $serviceId,
                     'detergent_item_id' => $detergentId,
@@ -432,6 +444,17 @@ class StaffApiController extends Controller
                             'message' => $u['machine']->name.($remaining === 0 ? ' requires cleaning.' : ' has one use left before cleaning is due.'),
                         ]);
                     }
+                }
+
+                foreach ($dropOffPlans as $plan) {
+                    TransactionMachine::query()->create([
+                        'laundry_transaction_id' => $txn->id,
+                        'machine_id' => $plan['machine']->id,
+                        'minutes' => 0,
+                        'price' => 0,
+                        'usage_count' => 0,
+                        'planned_usage_count' => $plan['uses'],
+                    ]);
                 }
 
                 foreach ($data['garments'] ?? [] as $g) {
@@ -570,38 +593,45 @@ class StaffApiController extends Controller
             return response()->json(['message' => 'Collect the full amount of '.number_format((float) $transaction->total_amount, 2).' before releasing this laundry.', 'amount_due' => (float) $transaction->total_amount], 422);
         }
 
-        DB::transaction(function () use ($transaction, $data, $staffId, $collect, $cash) {
-            $transaction->update(['status' => $data['status']]);
+        DB::transaction(function () use ($transaction, $data, $staffId, $collect, $cash, $previousStatus) {
+            $order = LaundryTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+            if ($order->status !== $previousStatus) {
+                return;
+            }
+            if ($data['status'] === 'ready_for_pickup' && $order->transaction_type === 'drop_off') {
+                $this->commitPlannedMachineUses($order);
+            }
+            $order->update(['status' => $data['status']]);
             if ($collect) {
-                $transaction->update([
+                $order->update([
                     'payment_status' => 'paid',
                     'cash_tendered' => $cash,
-                    'change_given' => $cash - (float) $transaction->total_amount,
+                    'change_given' => $cash - (float) $order->total_amount,
                 ]);
                 FinanceTransaction::query()->create([
                     'type' => 'income',
-                    'description' => 'Laundry order #'.$transaction->id.' (paid on release)',
-                    'amount' => $transaction->total_amount,
+                    'description' => 'Laundry order #'.$order->id.' (paid on release)',
+                    'amount' => $order->total_amount,
                     'staff_id' => $staffId,
-                    'laundry_transaction_id' => $transaction->id,
+                    'laundry_transaction_id' => $order->id,
                     'transaction_date' => today(),
                 ]);
             }
             TransactionStatusLog::query()->create([
-                'laundry_transaction_id' => $transaction->id,
+                'laundry_transaction_id' => $order->id,
                 'status' => $data['status'],
                 'changed_by' => $staffId,
                 'changed_at' => now(),
             ]);
 
-            if ($data['status'] === 'claimed' && $transaction->basket_tag_id) {
+            if ($data['status'] === 'claimed' && $order->basket_tag_id) {
                 $stillHeld = LaundryTransaction::query()
-                    ->where('basket_tag_id', $transaction->basket_tag_id)
-                    ->where('id', '!=', $transaction->id)
+                    ->where('basket_tag_id', $order->basket_tag_id)
+                    ->where('id', '!=', $order->id)
                     ->whereIn('status', ['pending', 'processing', 'ready_for_pickup'])
                     ->exists();
                 if (! $stillHeld) {
-                    BasketTag::query()->where('id', $transaction->basket_tag_id)->update(['status' => 'available']);
+                    BasketTag::query()->where('id', $order->basket_tag_id)->update(['status' => 'available']);
                 }
             }
         });
@@ -952,8 +982,8 @@ class StaffApiController extends Controller
         ]);
     }
 
-    /** Record machines actually used for a drop-off only after work has begun. */
-    public function recordDropOffMachineUsage(Request $request, LaundryTransaction $transaction): JsonResponse
+    /** Save the actual-machine plan for a drop-off before its work is confirmed complete. */
+    public function saveDropOffMachinePlan(Request $request, LaundryTransaction $transaction): JsonResponse
     {
         if ($blocked = $this->offDutyResponse()) {
             return $blocked;
@@ -963,67 +993,142 @@ class StaffApiController extends Controller
             'machine_uses' => ['required', 'array', 'min:1', 'max:20'],
             'machine_uses.*.machine_id' => ['required', 'integer', 'distinct', 'exists:machines,id'],
             'machine_uses.*.uses' => ['required', 'integer', 'min:1', 'max:12'],
-            'client_token' => ['required', 'string', 'max:64'],
         ]);
 
-        if ($transaction->transaction_type !== 'drop_off' || ! in_array($transaction->status, ['processing', 'ready_for_pickup'], true)) {
-            return response()->json(['message' => 'Record machines only after a drop-off order is processing.'], 422);
+        if ($transaction->transaction_type !== 'drop_off' || ! in_array($transaction->status, ['pending', 'processing'], true)) {
+            return response()->json(['message' => 'Machine plans can be updated before a drop-off order is ready for pickup.'], 422);
         }
 
-        try {
-            $recorded = DB::transaction(function () use ($data, $transaction): bool {
-                if (DB::table('machine_usage_submissions')->where('client_token', $data['client_token'])->exists()) {
-                    return false;
-                }
-                DB::table('machine_usage_submissions')->insert(['laundry_transaction_id' => $transaction->id, 'client_token' => $data['client_token'], 'created_at' => now(), 'updated_at' => now()]);
-                foreach ($data['machine_uses'] as $line) {
-                    $machine = Machine::query()->lockForUpdate()->findOrFail($line['machine_id']);
-                    $uses = (int) $line['uses'];
-                    $usage = TransactionMachine::query()->firstOrNew([
-                        'laundry_transaction_id' => $transaction->id,
-                        'machine_id' => $machine->id,
-                    ]);
-                    if ($usage->exists) {
-                        // The unique pair keeps one historical row per actual machine.
-                        // Additional uses are explicit quantities, never billing intervals.
-                        $usage->increment('usage_count', $uses);
-                    } else {
-                        $usage->fill([
-                            'laundry_transaction_id' => $transaction->id,
-                            'machine_id' => $machine->id,
-                            'minutes' => 0,
-                            'price' => 0,
-                            'usage_count' => $uses,
-                        ])->save();
-                    }
-                    $remaining = max(0, (int) $machine->remaining_maintenance_uses - $uses);
-                    $machine->increment('lifetime_usage_count', $uses);
-                    $machine->update(['remaining_maintenance_uses' => $remaining]);
-                    if ($remaining <= 1) {
-                        Notification::query()->firstOrCreate([
-                            'type' => 'machine_maintenance',
-                            'notifiable_type' => Machine::class,
-                            'notifiable_id' => $machine->id,
-                            'is_read' => false,
-                        ], ['message' => $machine->name.($remaining === 0 ? ' requires cleaning.' : ' has one use left before cleaning is due.')]);
-                    }
-                }
+        DB::transaction(function () use ($data, $transaction): void {
+            $order = LaundryTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+            $plans = TransactionMachine::query()
+                ->where('laundry_transaction_id', $order->id)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('machine_id');
+            $requestedIds = collect($data['machine_uses'])
+                ->pluck('machine_id')
+                ->map(fn (mixed $machineId): int => (int) $machineId)
+                ->all();
 
-                return true;
-            });
-        } catch (QueryException $exception) {
-            if (str_contains(strtolower($exception->getMessage()), 'machine_usage_submissions')) {
-                return response()->json(['message' => 'This machine-use submission was already recorded.'], 409);
+            foreach ($data['machine_uses'] as $line) {
+                $machine = Machine::query()->lockForUpdate()->findOrFail($line['machine_id']);
+                if ($machine->status !== 'available') {
+                    throw ValidationException::withMessages([
+                        'machine_uses' => "{$machine->name} is not available right now. Pick another machine.",
+                    ]);
+                }
+                $plan = $plans->get($machine->id);
+                if ($plan?->usage_count > 0) {
+                    throw ValidationException::withMessages([
+                        'machine_uses' => "{$machine->name} already has recorded usage and cannot be changed.",
+                    ]);
+                }
+                TransactionMachine::query()->updateOrCreate(
+                    ['laundry_transaction_id' => $order->id, 'machine_id' => $machine->id],
+                    ['minutes' => 0, 'price' => 0, 'usage_count' => 0, 'planned_usage_count' => (int) $line['uses']]
+                );
             }
 
-            throw $exception;
+            $plans->filter(fn (TransactionMachine $plan): bool => $plan->usage_count === 0 && ! in_array((int) $plan->machine_id, $requestedIds, true))
+                ->each(fn (TransactionMachine $plan): bool => $plan->delete());
+        });
+
+        return response()->json(['message' => 'Machine plan saved. Usage is recorded when the order is marked ready.', 'transaction' => $transaction->fresh('machineUsages.machine')]);
+    }
+
+    /**
+     * Turn saved drop-off plans into completed physical use exactly once.
+     */
+    protected function commitPlannedMachineUses(LaundryTransaction $transaction): void
+    {
+        $plans = TransactionMachine::query()
+            ->where('laundry_transaction_id', $transaction->id)
+            ->lockForUpdate()
+            ->get();
+        $pendingPlans = $plans->filter(fn (TransactionMachine $plan): bool => $plan->usage_count === 0 && (int) $plan->planned_usage_count > 0);
+
+        if ($pendingPlans->isEmpty()) {
+            if ($transaction->service_id && ! $plans->contains(fn (TransactionMachine $plan): bool => $plan->usage_count > 0)) {
+                throw ValidationException::withMessages([
+                    'machine_uses' => 'Add the actual machines before marking this laundry ready for pickup.',
+                ]);
+            }
+
+            return;
         }
 
-        if (! $recorded) {
-            return response()->json(['message' => 'This machine-use submission was already recorded.'], 409);
+        foreach ($pendingPlans as $plan) {
+            $machine = Machine::query()->lockForUpdate()->findOrFail($plan->machine_id);
+            $uses = (int) $plan->planned_usage_count;
+            $plan->update(['usage_count' => $uses]);
+
+            $remaining = max(0, (int) $machine->remaining_maintenance_uses - $uses);
+            $machine->increment('lifetime_usage_count', $uses);
+            $machine->update(['remaining_maintenance_uses' => $remaining]);
+            if ($remaining <= 1) {
+                Notification::query()->firstOrCreate([
+                    'type' => 'machine_maintenance',
+                    'notifiable_type' => Machine::class,
+                    'notifiable_id' => $machine->id,
+                    'is_read' => false,
+                ], ['message' => $machine->name.($remaining === 0 ? ' requires cleaning.' : ' has one use left before cleaning is due.')]);
+            }
+        }
+    }
+
+    /**
+     * Record a deliberate set of physical machine uses inside the caller's transaction.
+     *
+     * @param  array<int, array{machine_id: int, uses: int}>  $machineUses
+     */
+    protected function recordMachineUses(LaundryTransaction $transaction, array $machineUses, string $clientToken): bool
+    {
+        if (DB::table('machine_usage_submissions')->where('client_token', $clientToken)->exists()) {
+            return false;
         }
 
-        return response()->json(['message' => 'Actual machine use recorded.', 'transaction' => $transaction->fresh('machineUsages.machine')]);
+        DB::table('machine_usage_submissions')->insert([
+            'laundry_transaction_id' => $transaction->id,
+            'client_token' => $clientToken,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        foreach ($machineUses as $line) {
+            $machine = Machine::query()->lockForUpdate()->findOrFail($line['machine_id']);
+            $uses = (int) $line['uses'];
+            $usage = TransactionMachine::query()->firstOrNew([
+                'laundry_transaction_id' => $transaction->id,
+                'machine_id' => $machine->id,
+            ]);
+            if ($usage->exists) {
+                // The unique pair keeps one historical row per actual machine.
+                // Additional uses are explicit quantities, never billing intervals.
+                $usage->increment('usage_count', $uses);
+            } else {
+                $usage->fill([
+                    'laundry_transaction_id' => $transaction->id,
+                    'machine_id' => $machine->id,
+                    'minutes' => 0,
+                    'price' => 0,
+                    'usage_count' => $uses,
+                ])->save();
+            }
+            $remaining = max(0, (int) $machine->remaining_maintenance_uses - $uses);
+            $machine->increment('lifetime_usage_count', $uses);
+            $machine->update(['remaining_maintenance_uses' => $remaining]);
+            if ($remaining <= 1) {
+                Notification::query()->firstOrCreate([
+                    'type' => 'machine_maintenance',
+                    'notifiable_type' => Machine::class,
+                    'notifiable_id' => $machine->id,
+                    'is_read' => false,
+                ], ['message' => $machine->name.($remaining === 0 ? ' requires cleaning.' : ' has one use left before cleaning is due.')]);
+            }
+        }
+
+        return true;
     }
 
     /** Record an expense already paid or confirmed as paid; no online payment is performed. */

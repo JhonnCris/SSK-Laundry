@@ -71,13 +71,17 @@ class LaundryTransaction extends Model
         return $this->hasMany(TransactionMachine::class);
     }
 
-    /** e.g. "2 washers · 3 dryers"; empty when no machine was used. */
+    /** e.g. "2 washers · 3 dryers"; uses saved plan counts until drop-off work is confirmed. */
     public function machineSummary(): string
     {
         $usages = $this->relationLoaded('machineUsages') ? $this->machineUsages : $this->machineUsages()->with('machine:id,type')->get();
         $parts = [];
         foreach (['washer' => 'washer', 'dryer' => 'dryer'] as $type => $word) {
-            $n = $usages->filter(fn ($u) => $u->machine?->type === $type)->sum('usage_count');
+            $n = $usages->filter(fn ($u) => $u->machine?->type === $type)->sum(
+                fn (TransactionMachine $usage): int => $usage->usage_count > 0
+                    ? $usage->usage_count
+                    : (int) $usage->planned_usage_count
+            );
             if ($n) {
                 $parts[] = $n.' '.$word.($n > 1 ? 's' : '');
             }

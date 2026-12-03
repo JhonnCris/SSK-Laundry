@@ -14,7 +14,7 @@ uses(RefreshDatabase::class);
 
 function makeMachine(string $name, string $type, string $size): int
 {
-    return DB::table('machines')->insertGetId(['name' => $name, 'type' => $type, 'size' => $size, 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
+    return DB::table('machines')->insertGetId(['name' => $name, 'type' => $type, 'size' => $size, 'status' => 'available', 'lifetime_usage_count' => 0, 'remaining_maintenance_uses' => 12, 'created_at' => now(), 'updated_at' => now()]);
 }
 
 it('bills several machines at their size rates without creating a progress workflow', function () {
@@ -60,9 +60,11 @@ it('accepts drop-off laundry unpaid and takes the payment on release', function 
     $staff = User::factory()->create(['role' => 'staff']);
     $customer = Customer::create(['name' => 'Pay Later', 'contact_number' => '0913']);
     $service = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true]);
+    $washer = makeMachine('Drop-off Washer', 'washer', 'giant');
 
     $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
         'customer_id' => $customer->id, 'transaction_type' => 'drop_off', 'service_id' => $service->id,
+        'machines' => [['machine_id' => $washer, 'uses' => 1]],
         'service_amount' => 100, 'total_amount' => 100, 'pay_later' => true,
     ])->assertOk();
 
@@ -77,6 +79,29 @@ it('accepts drop-off laundry unpaid and takes the payment on release', function 
     $this->actingAs($staff)->patchJson("/ajax/staff/transactions/{$order->id}/status", ['status' => 'claimed', 'cash_tendered' => 150])->assertOk()->assertJsonPath('change_given', 50);
 
     expect($order->fresh()->payment_status)->toBe('paid')->and((float) FinanceTransaction::sum('amount'))->toBe(100.0);
+});
+
+it('stores drop-off machine plans at creation without decrementing maintenance', function () {
+    $staff = User::factory()->create(['role' => 'staff']);
+    $customer = Customer::create(['name' => 'Machine Plan', 'contact_number' => '09131']);
+    $service = Service::create(['name' => 'Fold', 'base_price' => 80, 'is_active' => true]);
+    $washer = makeMachine('Planned Washer', 'washer', 'titan');
+    $remainingBefore = (int) DB::table('machines')->where('id', $washer)->value('remaining_maintenance_uses');
+
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'customer_id' => $customer->id,
+        'transaction_type' => 'drop_off',
+        'service_id' => $service->id,
+        'machines' => [['machine_id' => $washer, 'uses' => 2]],
+        'service_amount' => 80,
+        'total_amount' => 80,
+        'cash_tendered' => 80,
+    ])->assertOk();
+
+    expect((int) DB::table('transaction_machines')->value('planned_usage_count'))->toBe(2)
+        ->and((int) DB::table('transaction_machines')->value('usage_count'))->toBe(0)
+        ->and((int) DB::table('machines')->where('id', $washer)->value('lifetime_usage_count'))->toBe(0)
+        ->and((int) DB::table('machines')->where('id', $washer)->value('remaining_maintenance_uses'))->toBe($remainingBefore);
 });
 
 it('only lets drop-off laundry be paid later', function () {

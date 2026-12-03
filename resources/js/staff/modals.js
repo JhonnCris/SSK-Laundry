@@ -98,9 +98,9 @@ export function createModals() {
         if (t.closest('[data-confirm-yes]')) {
             e.preventDefault();
             const cb = _confirmCallback;
+            if (cb?.() === false) return true;
             _confirmCallback = null;
             hideModal('[data-confirm-modal]');
-            if (cb) cb();
             return true;
         }
         if (t.closest('[data-close-notice]')) {

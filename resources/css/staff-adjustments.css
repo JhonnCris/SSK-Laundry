@@ -2716,6 +2716,36 @@ button.outline-action:hover,
     font-variant-numeric: tabular-nums;
 }
 
+/* Compact operational forms: reveal optional detail only when it is useful. */
+.basket-optional > .outline-action {
+    justify-self: start;
+}
+
+.tag-field [data-clear-basket] {
+    white-space: nowrap;
+}
+
+.notes-card summary {
+    cursor: pointer;
+    color: var(--staff-muted);
+    font-size: calc(0.8125rem * var(--text-scale));
+    font-weight: 700;
+}
+
+.notes-card[open] summary {
+    margin-bottom: var(--staff-space-2);
+}
+
+.expense-compact .transaction-main {
+    display: grid;
+    gap: var(--staff-space-3);
+    max-width: 44rem;
+}
+
+.expense-compact .action-btn-primary {
+    justify-self: start;
+}
+
 .transaction-stage,
 .customer-card {
     border-radius: var(--staff-radius-panel);
@@ -2815,6 +2845,94 @@ button.outline-action:hover,
     animation: staff-loader 800ms linear infinite;
 }
 
+.machine-plan-card {
+    margin-top: var(--staff-space-5);
+    padding-top: var(--staff-space-4);
+    border-top: 1px solid var(--staff-border);
+}
+
+.machine-plan-picker {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--staff-space-4);
+}
+
+.machine-plan-group {
+    display: grid;
+    gap: var(--staff-space-2);
+}
+
+.machine-plan-group h3 {
+    margin: 0;
+    color: var(--staff-ink-strong);
+    font-size: calc(0.875rem * var(--text-scale));
+}
+
+.machine-plan-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 4.75rem;
+    align-items: center;
+    gap: var(--staff-space-2);
+    min-width: 0;
+    padding: var(--staff-space-2);
+    border: 1px solid var(--staff-border);
+    border-radius: var(--staff-radius-control);
+    background: var(--staff-surface);
+}
+
+.machine-plan-row.is-selected {
+    border-color: var(--staff-accent-strong);
+}
+
+.machine-plan-row.is-busy {
+    opacity: 0.62;
+}
+
+.machine-plan-row strong,
+.machine-plan-row small {
+    display: block;
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.machine-plan-row small {
+    color: var(--staff-muted);
+}
+
+.machine-plan-row input[type='number'] {
+    min-height: 2.25rem;
+    width: 100%;
+}
+
+.inline-payment {
+    display: grid;
+    gap: var(--staff-space-2);
+    margin: 0 var(--staff-space-3) var(--staff-space-2);
+    padding: var(--staff-space-3);
+    border: 1px solid var(--staff-border);
+    border-radius: var(--staff-radius-control);
+}
+
+.inline-payment legend {
+    color: var(--staff-sidebar-text);
+    font-weight: 700;
+}
+
+.inline-payment > label {
+    display: flex;
+    align-items: center;
+    gap: var(--staff-space-2);
+}
+
+.inline-payment [data-inline-cash-field] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 7rem;
+}
+
+.inline-payment input[type='number'] {
+    min-height: 2.5rem;
+}
+
 .modal-close {
     min-width: 44px;
     min-height: 44px;
@@ -2862,6 +2980,10 @@ button.outline-action:hover,
     .transaction-summary {
         display: flex;
         flex-direction: column;
+    }
+
+    .machine-plan-picker {
+        grid-template-columns: 1fr;
     }
 }
 

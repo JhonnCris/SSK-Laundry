@@ -57,6 +57,7 @@ This manual acceptance test suite covers the main staff, admin, and customer-fac
 | TX-10 | P1 | Stock quantity is lower than requested quantity | Add more units of an inventory product than are available and submit. | Transaction is rejected with a clear stock error; no partial order or stock deduction is saved. |
 | TX-11 | P1 | Staff has prepared a valid transaction | Submit payment with cash below the amount due. | Confirmation remains disabled or submission is rejected; no transaction is saved. |
 | TX-12 | P1 | Staff has prepared a valid transaction | Submit a valid transaction, then resubmit using the same payment token. | Exactly one order and one sale are recorded; duplicate submission does not charge or deduct stock twice. |
+| TX-15 | P1 | Processing drop-off with no recorded actual machine use | Mark the order Ready for pickup, choose the actual machine(s), and submit; retry the same Ready action. | The first transition records each genuine use atomically, updates only the selected maintenance counters, and the repeated status request adds no use. No standalone machine-use workflow is required. |
 | TX-13 | P2 | Staff has prepared an order with detergent and/or snacks | Review the payment summary and receipt. | Every selected product and quantity appears with its correct line amount; grand total and change are correct. |
 | TX-14 | P1 | Staff has a service, detergent/Downy, or snack product selected | Change the order workflow or deselect the relevant items; then review total and save payload behavior. | Items from the inactive workflow are excluded; displayed total matches the items actually submitted. |
 
@@ -207,3 +208,26 @@ Record the command exit code and test summary alongside manual execution results
 
 - **AUDIO-BR-02:** Pass. A real Cleaning Due synthetic machine invoked the automatic alert path with saved opt-in; the browser showed enabled state and no console errors. Re-navigation did not display a duplicate notice. Staff-recorded cleaning reset the one affected machine to 12 remaining uses, preserved lifetime uses, and cleared the visual attention state. Tester confirmed audible playback on laptop and phone.
 - **BASKET-LIFE-01:** Pass by consolidated evidence. Basket-free drop-off creation, unpaid lifecycle/payment on release, optional browser input presentation, assigned-basket holder/release behavior, and invalid/unavailable rejection are covered by the current final suite/browser check.
+
+## Hosted consolidated-release smoke check — Dec 3, 2026
+
+- **HOSTED-CSV-REV-01:** Pass. Authenticated Admin on `ssk-laundry-uat.onrender.com` downloaded the new Full Summary CSV. CASH SUMMARY and supporting sections agree with rendered figures: 330 sales, 350 cash, 70 retrieval (already included), 0 outstanding, 664 expenses, and -314 cash less expenses.
+- **HOSTED-REV-01:** Pass. HTTPS health returned 200 and the served production asset included the CSV, optional basket, and maintenance-audio revision fingerprints. No hosted record was created or modified.
+
+## Excel-inspired workflow refinement — Dec 3, 2026
+
+- **TX-15:** Pass (automated). `MachineMaintenanceTest.php` confirms Processing → Ready with a genuine washer selection creates one usage association, increments lifetime usage once, changes remaining uses 12 → 11, and a repeated Ready request does not increment it. Module result: **5 tests / 29 assertions / exit 0**.
+- **UI-WORKFLOW-01:** Pending manual local Staff UAT. Verify the compact New transaction screen at 1366×768, tablet, and mobile: optional basket remains collapsed until selected, products remain usable, notes stay optional, payment/receipt remain reachable, and the Ready confirmation replaces the former separate machine-use action.
+- **EXP-WORKFLOW-01:** Pending manual local Staff UAT. Verify the compact paid-expense screen retains bill/standalone progressive disclosure, bill balance feedback, partial payment, local-date default, and receipt/reference optionality.
+
+- **REG-WORKFLOW-01:** Pass. Fresh persistent per-file orchestration at `storage/logs/per-file-regression-excel-workflow-2026-12-03/summary.tsv` reports **28 files / 143 tests / 603 assertions / all exit code 0**, using only `ssk_laundry_concurrency_validation`. Each file has a durable log and JUnit XML; there are no failed or incomplete rows.
+
+## MACHINE-PLAN-BR-01 — revised workflow (pending browser UAT)
+
+1. In isolated Staff UAT, create a drop-off and select named machines and genuine use counts in **New transaction**.
+2. Confirm creation leaves their lifetime and remaining-maintenance values unchanged.
+3. Move it to Processing and then Ready. Confirm ordinary Ready has no machine picker and consumes the stored plans once.
+4. Retry Ready and collect/release payment; counters must remain unchanged.
+5. Before Ready on a second isolated order, use **Add/Correct machines**, save the same plan twice, and confirm one plan remains. Inspect desktop, 768×1024, and 390×844.
+
+Automated complement: machine-focused tests passed **11 / 64**; current complete per-file regression passed **28 files / 144 tests / 605 assertions**. Browser result is pending because this runner cannot retain a local isolated port-8002 server.

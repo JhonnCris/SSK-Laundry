@@ -21,7 +21,7 @@
 <button class="staff-user" data-profile type="button"><span>{{ strtoupper(substr(auth()->user()->name, 0, 2)) }}</span><div><strong>{{ auth()->user()->name }}</strong><small>Staff account · Manage</small></div><i>⌄</i></button>
 </aside>
 <section class="staff-workspace"><header class="mobile-staff-header"><button data-sidebar-toggle type="button" aria-label="Open navigation">☰</button><strong>SSK Laba Dami</strong></header>
-<section class="prototype-panel" data-panel="transactions"><div class="page-intro"><div><h1>New transaction</h1><p>Set up the customer, service, extras, then review payment.</p></div></div><ol class="transaction-progress" aria-label="Transaction workflow"><li><span>1</span> Customer</li><li><span>2</span> Service</li><li><span>3</span> Extras</li><li><span>4</span> Review</li></ol><div class="transaction-layout"><div class="transaction-main"><section class="staff-card customer-card transaction-stage">
+<section class="prototype-panel" data-panel="transactions"><div class="page-intro"><div><p class="eyebrow">Transaction record</p><h1>New transaction</h1><p>Record the customer, laundry, machines, products, and payment in one place.</p></div></div><div class="transaction-layout"><div class="transaction-main"><section class="staff-card customer-card transaction-stage">
 <div class="customer-context" data-customer-context>
     <div class="customer-context-empty" data-customer-empty>
         <p><strong>Select a customer first.</strong> Open <button type="button" class="text-button" data-screen="customers">Customers</button>, then choose <em>Do Laundry</em> or add a customer.</p>
@@ -38,11 +38,13 @@
 <div class="section-heading"><div><h2>Choose laundry service</h2><p id="service-choice-help">Drop off is handled by staff. Self service lets the customer use available machines.</p></div><div class="service-toggle" role="group" aria-label="Laundry service" aria-describedby="service-choice-help"><button class="is-selected" data-service="drop_off" type="button" aria-pressed="true">Drop off</button><button data-service="self_service" type="button" aria-pressed="false">Self service</button></div></div>
 
 <div data-workflow="drop_off">
-<div class="wide-field">
-    <span id="basket-tag-label">Basket Tag <small>Optional for drop-off</small></span>
-    <div class="tag-field">
-        <input data-basket-tag value="" placeholder="No basket selected" aria-labelledby="basket-tag-label" readonly>
-        <button type="button" data-reassign-basket>Choose basket</button>
+<div class="wide-field basket-optional" data-basket-control>
+    <span id="basket-tag-label">Basket tag <small>Optional for drop-off</small></span>
+    <button class="outline-action" type="button" data-reassign-basket data-basket-add>Add basket <small>(optional)</small></button>
+    <div class="tag-field" data-basket-selected hidden>
+        <input data-basket-tag value="" aria-labelledby="basket-tag-label" readonly>
+        <button type="button" data-reassign-basket>Change</button>
+        <button type="button" class="text-button" data-clear-basket>Remove</button>
     </div>
     <div class="basket-picker" data-basket-picker hidden>
         <p class="basket-picker-title">Available baskets</p>
@@ -75,6 +77,10 @@
         </div>
     </div>
 </div>
+<section class="machine-plan-card" aria-describedby="dropoff-machine-help">
+    <div class="section-heading"><div><h2>Actual machines <small>(optional now)</small></h2><p id="dropoff-machine-help">Select the washer or dryer used and the real number of uses. The system records maintenance use only when this order is marked Ready for pickup.</p></div></div>
+    <div class="machine-plan-picker" data-dropoff-machine-picker><p class="dash-empty is-loading">Loading machines…</p></div>
+</section>
 </div>
 <div data-workflow="self_service" hidden>
 <div class="machine-picker" data-machine-picker><p class="dash-empty is-loading">Loading machines…</p></div>
@@ -96,7 +102,7 @@
 <p class="kg-price-preview" data-kg-preview hidden>Machine charge: <strong>—</strong></p>
 </div>
 </section>
-<section class="staff-card add-ons-card transaction-stage"><div class="section-heading"><div><h2>Add counter items</h2><p>Optional products and supplies for this order.</p></div><button class="text-button" data-clear-items type="button">Clear items</button></div><div class="add-on-list" data-snack-list><p class="dash-empty is-loading" style="padding:8px 0;margin:0">Loading priced items from inventory…</p></div></section></div><aside class="transaction-summary"><section class="summary-card">
+<section class="staff-card add-ons-card transaction-stage"><div class="section-heading"><div><h2>Products &amp; supplies <small>(optional)</small></h2><p>Add only items sold with this transaction.</p></div><button class="text-button" data-clear-items type="button">Clear items</button></div><div class="add-on-list" data-snack-list><p class="dash-empty is-loading" style="padding:8px 0;margin:0">Loading priced items from inventory…</p></div></section></div><aside class="transaction-summary"><section class="summary-card">
 <div class="summary-top">
     <p data-summary-title>Order review</p>
     <p class="summary-empty" data-summary-empty>Nothing recorded yet. Choose a service or add counter items to see a summary.</p>
@@ -104,15 +110,22 @@
         <div data-row-basket><dt>Basket tag</dt><dd data-summary-tag>—</dd></div>
         <div data-row-service><dt>Service</dt><dd data-summary-service>—</dd></div>
         <div data-row-kg hidden><dt>Load weight</dt><dd data-summary-kg>—</dd></div>
-        <div data-row-duration hidden><dt>Machines selected</dt><dd data-summary-duration>—</dd></div>
+        <div data-row-duration hidden><dt>Machines recorded</dt><dd data-summary-duration>—</dd></div>
         <div data-row-service-type hidden><dt>Service type</dt><dd data-summary-service-type>—</dd></div>
     </dl>
     <dl data-summary-items-block data-summary-items hidden></dl>
 </div>
 <div class="summary-total" data-summary-total-block hidden><span>Total</span><strong data-total>₱0.00</strong></div>
-<button class="save-button" data-save type="button" disabled>Review payment</button>
+<fieldset class="inline-payment" data-inline-payment hidden>
+    <legend>Payment status</legend>
+    <label><input type="radio" name="inline-payment-mode" value="now" data-inline-payment-mode checked> Paid now</label>
+    <label data-inline-pay-later><input type="radio" name="inline-payment-mode" value="later" data-inline-payment-mode> Pay upon retrieval</label>
+    <label data-inline-cash-field>Cash received<input type="number" data-inline-payment-cash min="0" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+    <p class="field-hint" data-inline-change hidden>Change: <strong>₱0.00</strong></p>
+</fieldset>
+<button class="save-button" data-save type="button" disabled>Save transaction</button>
 </section>
-<section class="notes-card"><label>Notes<textarea placeholder="Special requests, stains, or payment note..."></textarea></label></section>
+<details class="notes-card"><summary>Notes <small>(optional)</small></summary><label><textarea placeholder="Special requests, stains, or payment note..."></textarea></label></details>
 <p class="save-notice" data-save-notice aria-live="polite"></p>
 </aside></div></section>
 <div class="modal-backdrop" data-history-modal hidden>
@@ -263,6 +276,18 @@
 <button type="button" class="text-button" data-close-confirm>Cancel</button>
 <button type="button" class="save-button" data-confirm-yes>Yes, continue</button>
 </div>
+
+<div class="modal-backdrop" data-correct-machine-modal hidden>
+<section class="profile-modal action-modal" role="dialog" aria-modal="true" aria-labelledby="correct-machine-title">
+<button class="modal-close" data-close-correct-machine type="button" aria-label="Close machine correction">×</button>
+<h2 id="correct-machine-title">Add or correct machines</h2>
+<p class="modal-hint">Use this only when the saved machines differ from the actual laundry work. Usage is recorded when the order is marked Ready for pickup.</p>
+<input type="hidden" data-correct-machine-order>
+<div class="machine-plan-picker" data-correct-machine-rows></div>
+<p class="form-error" data-correct-machine-error hidden></p>
+<div class="modal-actions"><button type="button" class="text-button" data-close-correct-machine>Cancel</button><button type="button" class="save-button" data-save-correct-machine>Save machines</button></div>
+</section>
+</div>
 </section>
 </div>
 
@@ -303,7 +328,7 @@
 <div class="order-row sale-row sale-head"><span>Order</span><span>Date</span><span>Customer</span><span>Status</span><span>Total</span><span>Receipt</span></div>
 <div data-sale-rows><div class="order-row"><span>Loading sales records…</span></div></div>
 </section></section>
-<section class="prototype-panel" data-panel="expenses"><div class="page-intro"><div><p class="eyebrow">Already paid</p><h1>Record paid expense</h1><p>Use an existing bill when Admin already set it up; otherwise record a standalone cost.</p></div></div><section class="staff-card full-card"><div class="transaction-layout"><div class="transaction-main"><label class="modal-field">What are you recording?<select data-staff-expense-mode><option value="bill">Payment for an existing bill</option><option value="standalone">Other paid expense</option></select></label><div data-staff-bill-fields><label class="modal-field">Existing bill<select data-staff-expense-bill><option value="">Loading unpaid bills…</option></select></label><p class="modal-hint" data-staff-bill-balance>Select a bill to see its remaining balance.</p></div><div data-staff-standalone-fields hidden><label class="modal-field">What was paid for<input data-staff-expense-description maxlength="160" placeholder="e.g. Repair supplies"></label><label class="modal-field">Category<select data-staff-expense-category><option value="utilities">Utilities</option><option value="rent">Rent</option><option value="tax">Tax</option><option value="supplies">Supplies</option><option value="repairs">Repairs</option><option value="other">Other</option></select></label></div><label class="modal-field">Amount paid<input type="number" data-staff-expense-amount min="0.01" step="0.01"></label><label class="modal-field">Payment date<input type="date" data-staff-expense-date></label><label class="modal-field">Receipt/reference <small>(optional)</small><input data-staff-expense-reference maxlength="80"></label><p class="form-error" data-staff-expense-error hidden></p><button class="action-btn-primary" type="button" data-save-staff-expense>Save paid expense</button></div></div></section></section>
+<section class="prototype-panel" data-panel="expenses"><div class="page-intro"><div><p class="eyebrow">Already paid</p><h1>Record paid expense</h1><p>Record payment for an existing bill, or a different paid cost.</p></div></div><section class="staff-card full-card expense-compact"><div class="transaction-main"><label class="modal-field">Record<select data-staff-expense-mode><option value="bill">Payment for an existing bill</option><option value="standalone">Other paid expense</option></select></label><div data-staff-bill-fields><label class="modal-field">Choose unpaid bill<select data-staff-expense-bill><option value="">Loading unpaid bills…</option></select></label><p class="modal-hint" data-staff-bill-balance>Select a bill to see its remaining balance.</p></div><div data-staff-standalone-fields hidden><label class="modal-field">What was paid for<input data-staff-expense-description maxlength="160" placeholder="e.g. Repair supplies"></label><label class="modal-field">Category<select data-staff-expense-category><option value="utilities">Utilities</option><option value="rent">Rent</option><option value="tax">Tax</option><option value="supplies">Supplies</option><option value="repairs">Repairs</option><option value="other">Other</option></select></label></div><div class="form-grid"><label class="modal-field">Amount paid<input type="number" data-staff-expense-amount min="0.01" step="0.01"></label><label class="modal-field">Payment date<input type="date" data-staff-expense-date></label></div><label class="modal-field">Receipt/reference <small>(optional)</small><input data-staff-expense-reference maxlength="80"></label><p class="form-error" data-staff-expense-error hidden></p><button class="action-btn-primary" type="button" data-save-staff-expense>Save paid expense</button></div></section></section>
 <section class="prototype-panel" data-panel="customers">
 <div class="page-intro">
     <div>
@@ -383,17 +408,6 @@
 </section>
 </section>
 </section>
-<div class="modal-backdrop" data-machine-use-modal hidden>
-<section class="profile-modal action-modal" role="dialog" aria-modal="true" aria-labelledby="machine-use-modal-title">
-    <button class="modal-close" data-close-machine-use type="button" aria-label="Close machine use form">×</button>
-    <h2 id="machine-use-modal-title">Record actual machine use</h2>
-    <p class="modal-hint">Select only machines that actually finished this drop-off order. This does not change the customer charge.</p>
-    <input type="hidden" data-machine-use-transaction>
-    <div data-machine-use-rows></div>
-    <p class="form-error" data-machine-use-error hidden></p>
-    <div class="modal-actions"><button class="action-btn-secondary" data-close-machine-use type="button">Cancel</button><button class="action-btn-primary" data-submit-machine-use type="button">Save actual use</button></div>
-</section>
-</div>
 <div class="modal-backdrop" data-modal hidden><section class="profile-modal" role="dialog" aria-modal="true" aria-label="Account settings"><button class="modal-close" data-close-modal type="button" aria-label="Close account menu">×</button>
 <div data-modal-view="menu"><span class="profile-avatar">SS</span><h2>{{ auth()->user()->name }}</h2><p>{{ auth()->user()->email }}</p><div class="settings-options"><button data-show-view="profile" type="button">Edit profile settings <span>›</span></button><button data-show-view="password" type="button">Change password <span>›</span></button><button data-show-view="display" type="button">Display settings <span>›</span></button><button data-show-view="language" type="button">Language <span>›</span></button><form method="POST" action="{{ route('logout') }}">@csrf<button class="logout-button" type="submit">Log out</button></form></div></div>
 <div data-modal-view="profile" hidden><button class="text-button" data-show-view="menu" type="button">‹ Back</button><h2>Edit profile</h2><livewire:settings.profile-modal-form /></div>

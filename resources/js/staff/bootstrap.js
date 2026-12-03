@@ -106,6 +106,7 @@ export function renderStaffLists(app, data) {
     const q = app.querySelector('[data-queue-rows]');
     if (q) {
         const list = data.active_laundry || [];
+        app._activeLaundry = list;
         q.innerHTML = list.length
             ? list
                   .map((tx) => {
@@ -130,16 +131,16 @@ export function renderStaffLists(app, data) {
                                 ? 'processing'
                                 : null;
                       const forwardBtn = next
-                          ? `<button type="button" class="queue-action-btn${next === 'claimed' ? ' is-danger' : ''}" data-set-status="${tx.id}" data-next-status="${next}"${next === 'claimed' && unpaid ? ` data-unpaid-total="${esc(tx.total_amount)}"` : ''} title="Move to next status">Mark ${statusLabel(next)} →</button>`
+                          ? `<button type="button" class="queue-action-btn${next === 'claimed' ? ' is-danger' : ''}" data-set-status="${tx.id}" data-next-status="${next}" data-transaction-type="${esc(tx.transaction_type)}" data-machine-usage-count="${tx.machine_usages?.length || 0}"${next === 'claimed' && unpaid ? ` data-unpaid-total="${esc(tx.total_amount)}"` : ''} title="Move to next status">Mark ${statusLabel(next)} →</button>`
+                          : '';
+                      const planBtn = tx.transaction_type === 'drop_off' && ['pending', 'processing'].includes(tx.status)
+                          ? `<button type="button" class="queue-undo-btn" data-correct-machine-plan="${tx.id}" title="Add or correct machines before Ready">${tx.machine_usages?.some((usage) => Number(usage.planned_usage_count || 0) > 0) ? 'Correct machines' : 'Add machines'}</button>`
                           : '';
                       const undoBtn = prev
                           ? `<button type="button" class="queue-undo-btn" data-set-status="${tx.id}" data-next-status="${prev}" data-undo="1" title="Undo last status change">Undo → ${statusLabel(prev)}</button>`
                           : '';
                       const cancelBtn = `<button type="button" class="queue-cancel-btn" data-cancel-order="${tx.id}" title="Cancel this order and return its stock">Cancel order</button>`;
-                      const machineBtn = tx.transaction_type === 'drop_off' && ['processing', 'ready_for_pickup'].includes(tx.status)
-                          ? `<button type="button" class="queue-undo-btn" data-record-machine-use="${tx.id}" title="Record the machines that actually finished this drop-off order">Record machine use</button>`
-                          : '';
-                      const actions = `${machineBtn}${forwardBtn}${undoBtn}${cancelBtn}`;
+                      const actions = `${forwardBtn}${planBtn}${undoBtn}${cancelBtn}`;
                       return `<div class="order-row"><strong>${esc(basket)}</strong><span>${esc(cust)}${unpaidBadge}</span><span>${esc(svc)}${machine}</span><span><em class="status ${statusClass(tx.status)}">${statusLabel(tx.status)}</em></span><span class="queue-action-cell">${actions}</span></div>`;
                   })
                   .join('')

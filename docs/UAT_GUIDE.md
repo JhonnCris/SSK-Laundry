@@ -111,8 +111,39 @@ Browser automation confirmed the control, warning state, visual fallback, and ab
 
 - The UAT tester heard the maintenance test sound on both laptop and phone. In normal use, sound remains best-effort: the visual Cleaning Due warning is authoritative when a browser is muted, backgrounded, locked, or suspends audio.
 
+## Current UAT baseline
+
+- Hosted UAT: `https://ssk-laundry-uat.onrender.com`, revision `62bd239` on `release/preproduction-readiness`.
+- Local normal application: `http://127.0.0.1:8000`; retain the two isolated validation databases for future controlled verification and screenshots.
+- The remaining acceptance items are business—not technical release blockers: final client preference for exact CSV columns/order beyond grouped flat CSV, continued confirmation that optional basket policy matches operations, and formal client acceptance after controlled hosted UAT.
+
 ## Latest local client-revision checks
 
 - **Basket is optional:** for a drop-off order, leave **Basket Tag** blank to continue without a basket; use **Choose basket** only when a physical basket is assigned. A selected basket must be available.
 - **Sound:** open **Machine cleaning**, tap **Enable sound** once, and confirm the status changes to enabled. Trigger a new one-use-left or Cleaning Due condition, then verify one short alert and the persistent visual warning. If the browser blocks audio, the visual warning remains the required fallback; test physical sound separately on each intended laptop/phone.
 - **Full Summary CSV:** Admin selects the report date range and exports Full Summary CSV. Confirm its CASH SUMMARY includes Total Sales, Total Cash Received, Payments Received Upon Retrieval (already part of total cash), Outstanding Unpaid Drop-Off, Paid Expenses, and Cash Received Less Paid Expenses. The layout follows the workbook's familiar grouped ledger convention, but a flat CSV cannot reproduce its multiple worksheets, merged cells, or formulas.
+
+## Revised drop-off machine workflow — Dec 4, 2026
+
+1. Select actual named washers/dryers and genuine uses in **New transaction**. This saves a plan only and must not change maintenance yet.
+2. At the completed operation, select **Mark Ready for pickup**. The normal confirmation must reuse the saved machines and must not ask again.
+3. Confirm counters change once at Ready. Payment, retrieval, refresh, and repeat Ready must not change them again.
+4. Use **Add/Correct machines** only before Ready if the actual machine differs from the saved plan.
+5. Check New transaction and Paid expense at desktop, tablet, and mobile. Basket and notes remain optional; bill/other paid expense disclosure remains intact.
+
+Current browser result is pending: the local server bound to `ssk_laundry_final_validation` cannot persist in this execution runner. Do not substitute normal or hosted data for this check.
+
+## Compact transaction workflow follow-up — Dec 3, 2026
+
+1. On **New transaction**, confirm the customer context remains compact; select a service/machine and any visible product quantities; leave **Add basket (optional)** closed for an unassigned drop-off, or select an available basket and then use Change/Remove. Confirm payment normally and verify the receipt remains available.
+2. For a drop-off, record actual machine plans during **New transaction**. At **Ready for pickup**, confirm the ordinary dialog reuses that plan without a machine picker, records the completed use once, and does not increment again on a controlled retry.
+3. On **Paid expense**, select an existing bill or Other paid expense. Confirm the form shows only the relevant fields, bill balance remains visible for a bill, amount/date are grouped, and a reference remains optional.
+4. Repeat the transaction and expense screens at 1366×768, 768×1024, and 390×844. Check that primary actions, fields, language guidance, and validation messages stay accessible without horizontal clipping.
+
+- Automated complement: the current compact-workflow revision has a fresh **28-file / 143-test / 603-assertion** durable MariaDB regression result. The manual cases above remain necessary for actual layout, click-path, and contextual-guidance confirmation; automated results do not substitute for them.
+
+### Manual release-gate procedure
+
+1. In the existing on-duty Staff session at `http://127.0.0.1:8002/dashboard`, open **New transaction**. At desktop, 768×1024, and 390×844, confirm that the compact customer/service/product/payment grouping is understandable, **Add basket (optional)** stays out of the way unless used, and Notes does not obstruct an ordinary transaction.
+2. Open **Paid expense**. Switch once between an existing bill and Other paid expense; confirm only the relevant fields appear, the selected bill’s remaining balance is readable, and amount/date/reference remain clear.
+3. For an isolated synthetic Processing drop-off with a saved machine plan, press **Mark Ready for pickup**. Confirm no selection is repeated, Ready records the plan once, and there is no standalone **Record machine use** action. Do not repeat against normal-business data.

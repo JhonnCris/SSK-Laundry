@@ -77,8 +77,8 @@ npm run build
 
 ### Local continuation — Dec 2, 2026
 
-- **Drop-off actual machine usage:** implemented as an explicit post-start action. One `transaction_machines` row continues to identify each physical machine, while `usage_count` records legitimate repeated uses. A submission token rejects accidental retry; dryer billing minutes do not affect use counts. Local feature regression passed; hosted UAT remains unverified.
-- **Staff workflow:** Processing and Ready drop-off orders now expose a concise **Record machine use** action. It records actual machine selections and quantities only; it does not change charge, payment, retrieval, or machine runtime state.
+- **Drop-off actual machine usage:** one `transaction_machines` row continues to identify each physical machine, while `usage_count` records legitimate repeated uses. A submission token rejects accidental retry; dryer billing minutes do not affect use counts. Local feature regression passed; hosted UAT remains unverified.
+- **Staff workflow:** the redundant standalone **Record machine use** action is removed. A Processing → Ready for pickup drop-off transition asks for actual machine selections and quantities only when no actual usage is already recorded. The same atomic status request records usage without changing charge, payment, retrieval, or machine runtime state.
 - **Admin workflow:** Manage Machines now presents lifecycle counts/status and cleaning history (machine, accountable Staff member, completion time, and pre-cleaning remaining uses). Admin notification-specific browser validation remains pending.
 - **Staff alerting:** The maintenance panel retains visual due/approaching state and displays a session-de-duplicated toast. A user-initiated optional sound cue avoids browser autoplay restrictions; visual state remains available if audio is unsupported or muted.
 
@@ -168,3 +168,32 @@ npm run build
 | Audible maintenance warning | Authenticated Staff ordinary interaction resumed the Web Audio context, displayed Sound enabled/Test alert sound, and reported no console error; visual fallback was visible. Physical speaker output and actual-device/mobile confirmation remain manual. | Implemented; partial browser verification |
 
 | Audible maintenance warning — final device/browser evidence | Laptop and phone test playback heard by tester. Actual Cleaning Due browser path reached enabled state without console errors, visual fallback persisted, unchanged signature avoided duplicate notice, and recorded cleaning cleared the alert/reset only that machine. | Implemented and verified locally; platform limitations documented |
+
+### Consolidated UAT release — Dec 3, 2026
+
+| Requirement | Hosted evidence | Status |
+| --- | --- | --- |
+| Consolidated revision deployment | Commit `62bd239` is the verified UAT branch head; served bundle matches revised CSV, basket, and audio implementation fingerprint. | Passed |
+| Hosted financial CSV | Authenticated Admin downloaded revised Full Summary CSV; figures match Sales & Summary (330 sales / 350 cash / 70 release subset / 0 outstanding / 664 expenses / -314 cash less expenses). | Passed smoke check |
+
+### Excel-inspired workflow refinement — Dec 3, 2026
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Compact transaction recording workspace | Removed the misleading staged tracker; retained customer context, service/machine selection, visible product quantities, financial review, receipt, and existing pricing/inventory logic. Optional notes are disclosed only when needed. | Implemented; manual Staff browser check pending |
+| Optional basket presentation | A blank default has a compact **Add basket (optional)** action; selected tags have clear Change/Remove controls. The existing nullable persistence and availability validation are unchanged. | Implemented; automated behavior remains passed; manual updated-layout check pending |
+| Drop-off actual machine use at Ready transition | Focused regression verifies an actual machine use is stored atomically with Processing → Ready, decrements that machine exactly once, and a repeated Ready request does not increment again. | Implemented and verified (5 tests / 29 assertions module) |
+| Simplified Staff paid expense | Existing-bill and standalone paid expense routes remain progressive-disclosure choices. Labels and amount/date grouping are simplified; balance, partial-payment, idempotency, attribution, and authorization remain unchanged. | Implemented; manual Staff browser check pending |
+
+| Final combined automated regression | Fresh per-file MariaDB orchestration accounts for all 28 intended files: 143 tests, 603 assertions, all exit code 0; current compact-workflow revision. | Implemented and verified |
+| Hosted schema preservation | Existing 25-migration TiDB schema was already compatible; no migration or data write was required for this release. | Passed |
+
+### Corrected automated machine-use workflow — Dec 4, 2026
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Individual machines and genuine physical uses recorded once during drop-off creation | New nullable `planned_usage_count` holds a plan per selected physical machine; actual `usage_count` remains zero until completion. | Implemented and automated-tested |
+| Ordinary Ready does not repeat machine selection | Ready consumes the stored plan atomically and has no machine picker. | Implemented and automated-tested; browser pending |
+| Exceptional correction does not create duplicate plans | Pre-Ready Add/Correct machines replaces unconsumed plans; repeated identical saves remain one plan. | Implemented and automated-tested |
+| Maintenance updates once at completed operation | Ready consumption changes lifetime/remaining counters once; repeat Ready and release/payment do not consume again. | Implemented and automated-tested |
+| Excel-inspired recording and compact expense UI | Built production assets; direct local browser confirmation is pending a persistent isolated UAT server. | Implemented; browser blocked |

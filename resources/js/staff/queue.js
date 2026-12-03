@@ -62,68 +62,7 @@ export function handleHistorySearch(t) {
 }
 
 export function handleQueueClick(t, e, ctx) {
-    const { openConfirm, openNotice, openError, showModal, hideModal } = ctx;
-
-    const machineUseCheckbox = t.closest('[data-machine-use-id]');
-    if (machineUseCheckbox) {
-        const count = document.querySelector(`[data-machine-use-count="${machineUseCheckbox.dataset.machineUseId}"]`);
-        if (count) count.disabled = !machineUseCheckbox.checked;
-        return false;
-    }
-
-    const machineUseBtn = t.closest('[data-record-machine-use]');
-    if (machineUseBtn) {
-        e.preventDefault();
-        const transactionId = Number(machineUseBtn.dataset.recordMachineUse);
-        const machines = (ctx.app?._bootstrap?.machines || []).filter((machine) => machine.status === 'available');
-        const rows = document.querySelector('[data-machine-use-rows]');
-        const input = document.querySelector('[data-machine-use-transaction]');
-        const error = document.querySelector('[data-machine-use-error]');
-        if (!machines.length || !rows || !input) {
-            openError('Machine use', new Error('No available machine is set up to record. Ask the admin to check the machine list.'));
-            return true;
-        }
-        input.value = String(transactionId);
-        if (error) error.hidden = true;
-        rows.innerHTML = machines.map((machine) => `<label class="add-on"><input type="checkbox" data-machine-use-id="${machine.id}"><span><strong>${esc(machine.name)}</strong><small>${esc(machine.type)} · ${esc(machine.size)}</small></span><input type="number" data-machine-use-count="${machine.id}" min="1" max="12" value="1" aria-label="Number of actual uses for ${esc(machine.name)}" disabled></label>`).join('');
-        showModal('[data-machine-use-modal]');
-        return true;
-    }
-    if (t.closest('[data-close-machine-use]')) {
-        e.preventDefault();
-        hideModal('[data-machine-use-modal]');
-        return true;
-    }
-    if (t.closest('[data-submit-machine-use]')) {
-        e.preventDefault();
-        const transactionId = document.querySelector('[data-machine-use-transaction]')?.value;
-        const error = document.querySelector('[data-machine-use-error]');
-        const machineUses = [...document.querySelectorAll('[data-machine-use-id]:checked')].map((checkbox) => ({
-            machine_id: Number(checkbox.dataset.machineUseId),
-            uses: Number(document.querySelector(`[data-machine-use-count="${checkbox.dataset.machineUseId}"]`)?.value || 0),
-        }));
-        if (!machineUses.length || machineUses.some((line) => line.uses < 1 || line.uses > 12)) {
-            if (error) {
-                error.hidden = false;
-                error.textContent = 'Select at least one machine and enter 1 to 12 actual uses for each.';
-            }
-            return true;
-        }
-        api(`/ajax/staff/transactions/${transactionId}/machines`, {
-            method: 'POST',
-            body: JSON.stringify({ machine_uses: machineUses, client_token: crypto.randomUUID() }),
-        }).then((response) => {
-            hideModal('[data-machine-use-modal]');
-            openNotice('Machine use saved', response.message || 'Actual machine use was recorded.', 'success');
-            ctx.loadStaffBootstrap?.();
-        }).catch((exception) => {
-            if (error) {
-                error.hidden = false;
-                error.textContent = exception.message;
-            }
-        });
-        return true;
-    }
+    const { app, showModal, openConfirm, openNotice, openError, hideModal } = ctx;
 
     if (t.closest('[data-open-history]')) {
         e.preventDefault();
@@ -138,6 +77,64 @@ export function handleQueueClick(t, e, ctx) {
     if (t.closest('[data-close-history]')) {
         e.preventDefault();
         hideModal('[data-history-modal]');
+        return true;
+    }
+    const correctPlan = t.closest('[data-correct-machine-plan]');
+    if (correctPlan) {
+        e.preventDefault();
+        const order = (app._activeLaundry || []).find((transaction) => Number(transaction.id) === Number(correctPlan.dataset.correctMachinePlan));
+        const rows = document.querySelector('[data-correct-machine-rows]');
+        if (!order || !rows) return true;
+        const plans = new Map((order.machine_usages || []).filter((usage) => Number(usage.usage_count) === 0 && Number(usage.planned_usage_count || 0) > 0).map((usage) => [Number(usage.machine_id), Number(usage.planned_usage_count)]));
+        const machines = (app._bootstrap?.machines || []).filter((machine) => machine.status === 'available');
+        rows.innerHTML = machines.map((machine) => {
+            const selected = plans.has(Number(machine.id));
+            return `<label class="machine-plan-row${selected ? ' is-selected' : ''}"><input type="checkbox" data-correct-machine-id="${machine.id}" ${selected ? 'checked' : ''}><span><strong>${esc(machine.name)}</strong><small>${esc(machine.type)} · ${esc(machine.size)}</small></span><input type="number" data-correct-machine-uses="${machine.id}" min="1" max="12" value="${plans.get(Number(machine.id)) || 1}" ${selected ? '' : 'disabled'}></label>`;
+        }).join('') || '<p class="dash-empty">No available machines are set up.</p>';
+        document.querySelector('[data-correct-machine-order]').value = order.id;
+        const error = document.querySelector('[data-correct-machine-error]');
+        if (error) error.hidden = true;
+        showModal('[data-correct-machine-modal]');
+        return true;
+    }
+    if (t.closest('[data-close-correct-machine]')) {
+        e.preventDefault();
+        hideModal('[data-correct-machine-modal]');
+        return true;
+    }
+    const correctCheckbox = t.closest('[data-correct-machine-id]');
+    if (correctCheckbox) {
+        const count = document.querySelector(`[data-correct-machine-uses="${correctCheckbox.dataset.correctMachineId}"]`);
+        if (count) count.disabled = !correctCheckbox.checked;
+        return true;
+    }
+    if (t.closest('[data-save-correct-machine]')) {
+        e.preventDefault();
+        const id = document.querySelector('[data-correct-machine-order]')?.value;
+        const lines = [...document.querySelectorAll('[data-correct-machine-id]:checked')].map((input) => ({
+            machine_id: Number(input.dataset.correctMachineId),
+            uses: Number(document.querySelector(`[data-correct-machine-uses="${input.dataset.correctMachineId}"]`)?.value || 0),
+        }));
+        const error = document.querySelector('[data-correct-machine-error]');
+        if (!lines.length || lines.some((line) => line.uses < 1 || line.uses > 12)) {
+            if (error) {
+                error.hidden = false;
+                error.textContent = 'Select at least one machine and enter 1 to 12 actual uses.';
+            }
+            return true;
+        }
+        api(`/ajax/staff/transactions/${id}/machines`, { method: 'POST', body: JSON.stringify({ machine_uses: lines }) })
+            .then((result) => {
+                hideModal('[data-correct-machine-modal]');
+                openNotice('Machines saved', result.message, 'success');
+                ctx.loadStaffBootstrap?.();
+            })
+            .catch((errorResponse) => {
+                if (error) {
+                    error.hidden = false;
+                    error.textContent = errorResponse.message;
+                }
+            });
         return true;
     }
     const cancelOpen = t.closest('[data-cancel-order]');
