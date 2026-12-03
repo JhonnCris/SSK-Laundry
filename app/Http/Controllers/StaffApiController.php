@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Mail\LaundryReadyMail;
 use App\Mail\TransactionReceiptMail;
 use App\Models\BasketTag;
+use App\Models\BillStatement;
 use App\Models\Customer;
 use App\Models\FinanceTransaction;
 use App\Models\GarmentType;
@@ -12,6 +13,7 @@ use App\Models\InventoryAdjustment;
 use App\Models\InventoryItem;
 use App\Models\LaundryTransaction;
 use App\Models\Machine;
+use App\Models\MachineCleaning;
 use App\Models\MachineRate;
 use App\Models\Notification;
 use App\Models\Service;
@@ -23,6 +25,7 @@ use App\Models\TransactionMachine;
 use App\Models\TransactionStatusLog;
 use App\Services\FcmService;
 use App\Services\SmsService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -74,7 +77,7 @@ class StaffApiController extends Controller
         $services = Service::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'base_price', 'rate_per_kg']);
         // Machines remain a configurable self-service price list. They are not an
         // operational tracking board, so no current order, timer, or progress data is exposed.
-        $machines = Machine::query()->orderBy('name')->get(['id', 'name', 'type', 'size', 'status']);
+        $machines = Machine::query()->orderBy('name')->get(['id', 'name', 'type', 'size', 'status', 'lifetime_usage_count', 'remaining_maintenance_uses']);
         $machineRates = MachineRate::query()->orderBy('size')->orderBy('kind')->orderBy('minutes')->get(['size', 'kind', 'minutes', 'price', 'capacity_kg']);
         $baskets = BasketTag::query()->orderBy('code')->get(['id', 'code', 'status']);
         $inventory = InventoryItem::query()->with('category:id,name')->orderBy('name')->get();
@@ -412,6 +415,20 @@ class StaffApiController extends Controller
                         'minutes' => $u['minutes'],
                         'price' => $u['price'],
                     ]);
+
+                    $remaining = max(0, (int) $u['machine']->remaining_maintenance_uses - 1);
+                    $u['machine']->increment('lifetime_usage_count');
+                    $u['machine']->update(['remaining_maintenance_uses' => $remaining]);
+                    if ($remaining <= 1) {
+                        Notification::query()->firstOrCreate([
+                            'type' => 'machine_maintenance',
+                            'notifiable_type' => Machine::class,
+                            'notifiable_id' => $u['machine']->id,
+                            'is_read' => false,
+                        ], [
+                            'message' => $u['machine']->name.($remaining === 0 ? ' requires cleaning.' : ' has one use left before cleaning is due.'),
+                        ]);
+                    }
                 }
 
                 foreach ($data['garments'] ?? [] as $g) {
@@ -892,6 +909,210 @@ class StaffApiController extends Controller
             ->get();
 
         return response()->json(['orders' => $this->withNotifyUrls($orders)]);
+    }
+
+    /** Record actual cleaning; acknowledgement alone never resets a maintenance cycle. */
+    public function recordMachineCleaning(Request $request, Machine $machine): JsonResponse
+    {
+        if ($blocked = $this->offDutyResponse()) {
+            return $blocked;
+        }
+
+        $cleaning = DB::transaction(function () use ($machine): MachineCleaning {
+            $lockedMachine = Machine::query()->lockForUpdate()->findOrFail($machine->id);
+            $record = MachineCleaning::query()->create([
+                'machine_id' => $lockedMachine->id,
+                'staff_id' => $this->staffId(),
+                'remaining_uses_before' => $lockedMachine->remaining_maintenance_uses,
+                'cleaned_at' => now(),
+            ]);
+            $lockedMachine->update(['remaining_maintenance_uses' => 12]);
+            Notification::query()
+                ->where('type', 'machine_maintenance')
+                ->where('notifiable_type', Machine::class)
+                ->where('notifiable_id', $lockedMachine->id)
+                ->update(['is_read' => true]);
+            Notification::query()->create([
+                'type' => 'machine_maintenance',
+                'message' => $lockedMachine->name.' cleaning was completed and its maintenance cycle reset to 12 uses.',
+                'notifiable_type' => MachineCleaning::class,
+                'notifiable_id' => $record->id,
+            ]);
+
+            return $record;
+        });
+
+        return response()->json([
+            'message' => $machine->name.' cleaning recorded. Remaining uses reset to 12.',
+            'cleaning' => $cleaning->load('staff:id,name'),
+            'machine' => $machine->fresh(['cleanings'])->only(['id', 'name', 'lifetime_usage_count', 'remaining_maintenance_uses']),
+        ]);
+    }
+
+    /** Record machines actually used for a drop-off only after work has begun. */
+    public function recordDropOffMachineUsage(Request $request, LaundryTransaction $transaction): JsonResponse
+    {
+        if ($blocked = $this->offDutyResponse()) {
+            return $blocked;
+        }
+
+        $data = $request->validate([
+            'machine_uses' => ['required', 'array', 'min:1', 'max:20'],
+            'machine_uses.*.machine_id' => ['required', 'integer', 'distinct', 'exists:machines,id'],
+            'machine_uses.*.uses' => ['required', 'integer', 'min:1', 'max:12'],
+            'client_token' => ['required', 'string', 'max:64'],
+        ]);
+
+        if ($transaction->transaction_type !== 'drop_off' || ! in_array($transaction->status, ['processing', 'ready_for_pickup'], true)) {
+            return response()->json(['message' => 'Record machines only after a drop-off order is processing.'], 422);
+        }
+
+        try {
+            $recorded = DB::transaction(function () use ($data, $transaction): bool {
+                if (DB::table('machine_usage_submissions')->where('client_token', $data['client_token'])->exists()) {
+                    return false;
+                }
+                DB::table('machine_usage_submissions')->insert(['laundry_transaction_id' => $transaction->id, 'client_token' => $data['client_token'], 'created_at' => now(), 'updated_at' => now()]);
+                foreach ($data['machine_uses'] as $line) {
+                    $machine = Machine::query()->lockForUpdate()->findOrFail($line['machine_id']);
+                    $uses = (int) $line['uses'];
+                    $usage = TransactionMachine::query()->firstOrNew([
+                        'laundry_transaction_id' => $transaction->id,
+                        'machine_id' => $machine->id,
+                    ]);
+                    if ($usage->exists) {
+                        // The unique pair keeps one historical row per actual machine.
+                        // Additional uses are explicit quantities, never billing intervals.
+                        $usage->increment('usage_count', $uses);
+                    } else {
+                        $usage->fill([
+                            'laundry_transaction_id' => $transaction->id,
+                            'machine_id' => $machine->id,
+                            'minutes' => 0,
+                            'price' => 0,
+                            'usage_count' => $uses,
+                        ])->save();
+                    }
+                    $remaining = max(0, (int) $machine->remaining_maintenance_uses - $uses);
+                    $machine->increment('lifetime_usage_count', $uses);
+                    $machine->update(['remaining_maintenance_uses' => $remaining]);
+                    if ($remaining <= 1) {
+                        Notification::query()->firstOrCreate([
+                            'type' => 'machine_maintenance',
+                            'notifiable_type' => Machine::class,
+                            'notifiable_id' => $machine->id,
+                            'is_read' => false,
+                        ], ['message' => $machine->name.($remaining === 0 ? ' requires cleaning.' : ' has one use left before cleaning is due.')]);
+                    }
+                }
+
+                return true;
+            });
+        } catch (QueryException $exception) {
+            if (str_contains(strtolower($exception->getMessage()), 'machine_usage_submissions')) {
+                return response()->json(['message' => 'This machine-use submission was already recorded.'], 409);
+            }
+
+            throw $exception;
+        }
+
+        if (! $recorded) {
+            return response()->json(['message' => 'This machine-use submission was already recorded.'], 409);
+        }
+
+        return response()->json(['message' => 'Actual machine use recorded.', 'transaction' => $transaction->fresh('machineUsages.machine')]);
+    }
+
+    /** Record an expense already paid or confirmed as paid; no online payment is performed. */
+    public function recordPaidExpense(Request $request): JsonResponse
+    {
+        if ($blocked = $this->offDutyResponse()) {
+            return $blocked;
+        }
+
+        $data = $request->validate([
+            'description' => ['required', 'string', 'max:160'],
+            'category' => ['required', Rule::in(['utilities', 'rent', 'tax', 'supplies', 'repairs', 'other'])],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:10000000'],
+            'paid_on' => ['required', 'date', 'before_or_equal:today'],
+            'reference_no' => ['nullable', 'string', 'max:80'],
+            'client_token' => ['required', 'string', 'max:64'],
+        ]);
+        $staffId = $this->staffId();
+        if (DB::table('expense_submission_tokens')->where('client_token', $data['client_token'])->exists()) {
+            return response()->json(['message' => 'This paid expense already appears to be recorded. Check Sales & Summary before saving it again.'], 409);
+        }
+        try {
+            $expense = DB::transaction(function () use ($data, $staffId): FinanceTransaction {
+                if (DB::table('expense_submission_tokens')->where('client_token', $data['client_token'])->exists()) {
+                    abort(response()->json(['message' => 'This paid expense already appears to be recorded. Check Sales & Summary before saving it again.'], 409));
+                }
+                $expense = FinanceTransaction::query()->create([
+                    'type' => 'expense', 'description' => $data['description'], 'category' => $data['category'],
+                    'reference_no' => $data['reference_no'] ?? null, 'amount' => $data['amount'],
+                    'staff_id' => $staffId, 'transaction_date' => $data['paid_on'],
+                ]);
+                DB::table('expense_submission_tokens')->insert(['finance_transaction_id' => $expense->id, 'client_token' => $data['client_token'], 'created_at' => now(), 'updated_at' => now()]);
+
+                return $expense;
+            });
+        } catch (QueryException $exception) {
+            if (str_contains(strtolower($exception->getMessage()), 'expense_submission_tokens')) {
+                return response()->json(['message' => 'This paid expense already appears to be recorded. Check Sales & Summary before saving it again.'], 409);
+            }
+            throw $exception;
+        }
+        $this->audit('expense.recorded', ['expense_id' => $expense->id, 'category' => $expense->category, 'amount' => (float) $expense->amount]);
+
+        return response()->json(['message' => 'Paid expense recorded.', 'expense' => $expense], 201);
+    }
+
+    /** Record an actual payment against an existing Admin-managed bill statement. */
+    public function recordBillPayment(Request $request, BillStatement $statement): JsonResponse
+    {
+        if ($blocked = $this->offDutyResponse()) {
+            return $blocked;
+        }
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'gt:0', 'max:10000000'],
+            'paid_on' => ['required', 'date', 'before_or_equal:today'],
+            'reference_no' => ['nullable', 'string', 'max:80'],
+            'client_token' => ['required', 'string', 'max:64'],
+        ]);
+        if (DB::table('expense_submission_tokens')->where('client_token', $data['client_token'])->exists()) {
+            return response()->json(['message' => 'This bill payment was already recorded.'], 409);
+        }
+        try {
+            $payment = DB::transaction(function () use ($statement, $data): FinanceTransaction {
+                if (DB::table('expense_submission_tokens')->where('client_token', $data['client_token'])->exists()) {
+                    abort(response()->json(['message' => 'This bill payment was already recorded.'], 409));
+                }
+                $payment = app(BillsApiController::class)->recordExistingStatementPayment($statement, $data, $this->staffId());
+                DB::table('expense_submission_tokens')->insert(['finance_transaction_id' => $payment->id, 'client_token' => $data['client_token'], 'created_at' => now(), 'updated_at' => now()]);
+
+                return $payment;
+            });
+        } catch (QueryException $exception) {
+            if (str_contains(strtolower($exception->getMessage()), 'expense_submission_tokens')) {
+                return response()->json(['message' => 'This bill payment was already recorded.'], 409);
+            }
+            throw $exception;
+        }
+        $fresh = $statement->fresh(['bill', 'payments']);
+        $this->audit('bill.payment_recorded', ['bill' => $fresh->bill->name, 'month' => $fresh->period_month, 'amount' => (float) $payment->amount]);
+
+        return response()->json(['message' => 'Bill payment recorded.', 'payment' => $payment, 'statement' => $fresh->toRow()], 201);
+    }
+
+    /** Existing bill obligations Staff may pay; no obligation configuration is exposed. */
+    public function billPaymentOptions(): JsonResponse
+    {
+        $statements = BillStatement::query()->with(['bill', 'payments'])
+            ->whereNotNull('amount_due')->orderByDesc('period_month')->get()
+            ->filter(fn (BillStatement $statement) => $statement->status() !== 'paid')
+            ->map->toRow()->values();
+
+        return response()->json(['statements' => $statements]);
     }
 
     public function storeCustomer(Request $request): JsonResponse

@@ -36,9 +36,60 @@ The UAT facilitator provides separate local Owner and Staff account credentials 
 | --- | --- | --- | --- | --- |
 | | | Local revised application | | |
 
+## Hosted UAT evidence — Nov 30, 2026
+
+- Render UAT service: `https://ssk-laundry-uat.onrender.com`.
+- Completed controlled Staff path: login, duty gate, customer creation, paid drop-off with stock deduction, unpaid drop-off, payment on release, and staff-to-owner route restriction.
+- Completed controlled Owner path: dashboard/report review, rent/electricity/water bill visibility, product-category review, controlled stock receipt and stock-in, and financial summary review.
+- Pending hosted checks: actual CSV file contents, self-service machine pricing/duration/multiple-machine selections, responsive desktop/mobile/tablet behavior, Help & guides, logout/back-button behavior, duplicate/concurrent submissions, interruption recovery, and restart persistence.
+- The September workbook remains read-only evidence. Its SUMMARY worksheet is a daily aggregate matrix; agree the export mapping with the client before changing CSV output.
+
 ## Known limitations and client decisions
 
 - Self-service is a paid counter sale. It records the selected machine and price historically, but does not track a live machine cycle or physical pickup.
 - Attendance currently blocks staff customer and transaction actions until clock-in. Confirm with the client whether this is required for payroll/accountability or should be simplified.
 - UAT should validate actual client terminology, local operating practice, and whether the drop-off lifecycle matches the shop's real handoff process.
 - The system is prepared for client UAT only; this is not a deployment or client acceptance record.
+
+## Isolated local UAT update — Dec 3, 2026
+
+- The local validation environment confirmed Staff product-stock rejection at zero stock, drop-off payment/release integrity, maintenance warning/due/cleaning history, Admin financial reconciliation, and actual CSV download.
+- The Full Summary CSV is functionally validated for date range, structure, records, and totals. Keep client-specific ordering and workbook mapping open until the client supplies a definitive export reference.
+- For staff mobile testing, confirm **Machine cleaning** shows the Cleaning due item and an immediately visible **Record cleaning** action. The optional sound button is a browser-permission-dependent cue; the persistent visual alert is the fallback.
+- Local UAT is evidence of implementation readiness only. MySQL concurrency/rollback testing still needs a separately isolated automated-test database, and client acceptance/hosted revalidation remain separate stages.
+
+## Disposable local integrity update — Dec 3, 2026
+
+- MySQL concurrency and rollback checks were completed only in `ssk_laundry_concurrency_validation`. The browser-UAT database and dedicated accounts were not modified.
+- The remaining automated limitation is the local PHP/PHPUnit bootstrap runtime: targeted explicit files run with a preloaded autoloader, while a current complete-suite result remains unavailable.
+
+## Audible alert manual confirmation
+
+1. Sign in as Staff and open **Machine cleaning** while a machine has one remaining use or is Cleaning due.
+2. Click **Play alert sound** after ordinary browser interaction.
+3. Confirm one audible cue, refresh, and confirm the persistent visual cleaning alert remains.
+4. Verify no duplicate notification row appears without a new qualifying machine-use event.
+
+Browser automation confirmed the control, warning state, visual fallback, and absence of console errors, but cannot confirm speaker output.
+
+## Normal local database recovery
+
+- Normal revised database: `test_ssk_laba`; browser and destructive-test databases remain separate.
+- Pre-migration backup: `storage/backups/test_ssk_laba-pre-migration-2026-12-03.sql` (Git-ignored). Do not restore it over a database without separate authorization.
+- Local normal-database migration is paused pending approval for the data-affecting inventory catalog-sync migration; no normal record was changed during final validation.
+
+- Specific decision: the historical catalog migration would activate Water Big stock (30 bottles) and set its price to ₱30 from the current archived ₱20. It would also create zero-stock Water and Zonrox ColorSafe entries. Confirm the intended current catalog before approving this operation.
+
+- Technical note: selected later structural migrations can run without the historical catalog migration, but a future ordinary migration would then still execute the catalog change. Do not use that workaround in normal or hosted environments.
+
+## Catalog initialization policy
+
+- Normal migration never imports September workbook catalog values. If a new installation intentionally needs those optional reference products, run `php artisan db:seed --class=SeptemberWorkbookCatalogSeeder --no-interaction` after reviewing its effect. The seeder inserts only missing names/aliases and never changes existing catalog values, stock, or statuses.
+- Do not run this optional initializer against `test_ssk_laba` or hosted TiDB without a separate business decision.
+
+## Hosted UAT synchronization — Dec 3, 2026
+
+- The UAT TiDB schema is aligned to all 25 migrations. Its existing UAT users, records, and catalog were preserved; no local test records were transferred.
+- Before a future hosted schema change, verify TiDB Cloud’s current Backup page and retain a recoverable snapshot. On the zero-cost Starter plan, automatic snapshot retention is limited; restoration creates a separate instance and is an administrator-controlled recovery operation.
+- Do not run `SeptemberWorkbookCatalogSeeder` against the hosted UAT database without a separate catalog decision. It is optional and is never invoked by normal migrations.
+- Hosted application smoke testing remains pending until the finalized release commit is deployed. Use existing UAT accounts and synthetic UAT data only; do not alter existing account credentials.

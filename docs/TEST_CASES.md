@@ -104,6 +104,23 @@ This manual acceptance test suite covers the main staff, admin, and customer-fac
 
 ## Existing automated coverage
 
+### Machine maintenance additions — Dec 2, 2026
+
+| ID | Preconditions | Steps | Expected result | Local result |
+| --- | --- | --- | --- | --- |
+| MAINT-01 | On-duty staff; washer and dryer at one remaining use | Save one paid self-service order using both | Each actual machine increments once and reaches zero; no negative counter | Passed |
+| MAINT-02 | On-duty staff; machine with prior use | Record cleaning before due | Only that machine resets to 12; lifetime count and cleaning history remain | Passed |
+| MAINT-03 | On-duty staff; Processing drop-off | Submit two explicit uses of the same washer, replay the same token, then submit one new use | First request increments by two; replay is rejected; new token increments by one; billing intervals do not participate | Passed |
+
+| FIN-01 | One order and one unpaid order recorded yesterday; payment collected today; expense paid today | Filter Admin summary to today | Total sales is zero for today; cash received includes the release payment; outstanding is retained; paid expense and cash-less-expense reconcile | Passed locally |
+| FIN-02 | On-duty Staff; Admin account; same paid-expense details | Save once, replay the same token, then save with a new token; view Admin summary | Replay is rejected, the distinct entry is retained, both entries retain Staff accountability, and paid expenses reconcile | Passed locally |
+
+| MAINT-04 | Synthetic washer and dryer at two remaining uses | Record two real Staff self-service uses with both machines; record washer cleaning after it becomes due | One-use warning then Cleaning due appears independently; only cleaned washer resets to 12; history/accountability persist | Passed locally (orders #5/#6) |
+| MAINT-05 | Due synthetic dryer | Open Admin Manage Machines and Full Summary CSV | Attention KPI/filter and CSV include the due machine | Passed locally after Dec 3 correction |
+| INV-09 | Water stock at zero after controlled sale | Attempt one additional Water purchase and payment | Server rejects stock shortage; no order, finance row, or inventory movement is created | Passed locally |
+| ADMIN-02 | Authenticated Admin; Dec 1–3 local UAT period | Download Full Summary CSV and inspect contents | Valid CSV, date range and totals reconcile with UI/MySQL; exact client layout remains pending | Passed locally / format pending |
+| EXTRA-04 | Staff maintenance and Admin Finance screens | Inspect at 1920×1080, 768×1024, and 390×844 | No page overflow; required controls remain reachable. Staff cleaning actions are visible on mobile. | Passed locally |
+
 The repository contains Pest feature tests for authentication, account approval, customer validation, attendance, transaction pricing, machine rates, cancellation, inventory, bills, alerts, history, and security hardening. Run the automated suite separately with:
 
 ```powershell
@@ -111,3 +128,57 @@ php artisan test --compact
 ```
 
 Record the command exit code and test summary alongside manual execution results. A blocked test run is not a pass.
+
+## Hosted UAT execution record — Nov 30, 2026
+
+| Case(s) | Result | Evidence |
+| --- | --- | --- |
+| AUTH-02, AUTH-06 | Pass | Manual staff and owner sign-ins reached their role-specific dashboards. Staff direct navigation to `/admin` was rejected by redirection to the staff dashboard. |
+| STAFF-01, STAFF-04, STAFF-05 | Pass | Clock-in unlocked operations; a controlled synthetic customer was saved. |
+| TX-01, TX-11, TX-13 | Pass | Paid 6 kg drop-off with one Ariel item produced a PHP 130.00 receipt, zero change, and one-unit Ariel deduction. |
+| OPS-01, OPS-03 | Pass | Controlled unpaid drop-off progressed Pending -> Processing -> Ready for pickup -> paid/claimed; cash was required before release. |
+| ADMIN-01 | Pass | Owner dashboard and Sales & Summary rendered UAT sales, expense, net, active-laundry, low-stock, service-mix, and finance records. |
+| ADMIN-03 | Pass | Hosted inventory displayed the configured product categories. |
+| ADMIN-05 | Pass | A one-unit controlled Downy receipt was recorded and explicitly added to inventory; later TiDB read-only verification confirmed it. |
+| ADMIN-02 | Blocked | CSV format was selected, but browser automation timed out before download/content verification. |
+| TX-02 to TX-08, TX-10, TX-12, TX-14; OPS-02, OPS-04 to OPS-10; ADMIN-04, ADMIN-06 to ADMIN-13; EXTRA-01 to EXTRA-04 | Unverified | Not repeated or not reached before the browser-use interruption. Do not infer a pass from source or earlier local tests. |
+
+## Disposable MySQL integrity execution — Dec 3, 2026
+
+- Database target: `ssk_laundry_concurrency_validation` only, migrated through 25 forward migrations.
+- Explicit preloaded-autoload Pest group: **7 passed, 39 assertions, exit 0**.
+- Independent concurrent connection checks: two machine uses → lifetime 2 / remaining 10; competing one-unit stock deductions → exactly one success; competing bill payments → ₱60 posted / ₱40 remaining; duplicate-token race → one token and one finance row.
+- Current full-suite capture remains inconclusive; it must not be reported as passed.
+
+### Sequential recovery status — Dec 3, 2026
+
+- Current passed individual files: `AccountApprovalTest`, `AdminModulesTest`, `AlertsAndHistoryTest`, `AuthenticationTest`, `EmailVerificationTest`, and `PasswordConfirmationTest` — 37 tests / 151 assertions total.
+- `PasswordResetTest` was interrupted before producing a result. Its result and all later files remain unexecuted for current-suite purposes.
+
+### Current suite recovery completion — Dec 3, 2026
+
+- The interrupted file and every remaining test file subsequently completed under the single-runner method: **28 files, 138 tests, 577 assertions, all exit code 0**.
+- Evidence root: `storage/logs/per-file-regression-recovery-2026-12-03/` (one text log/JUnit result per executed file where supported, plus consolidated `summary.tsv`).
+
+## Normal database preparation status — Dec 3, 2026
+
+- Backup and baseline were completed before any migration attempt. No normal-database migration was run: an earlier pending catalog-sync migration changes business catalog/pricing records and needs explicit business approval.
+
+- Isolated validation confirms the two Dec 2 structural migrations function with MariaDB. Their normal-database application remains intentionally blocked by the earlier catalog migration's business-data effect, not by an unverified schema dependency.
+
+- Explicit-path repeat validation in the disposable database returned `Nothing to migrate` and preserved archived Water Big at ₱20 / quantity 30. Its pending catalog migration proves this is not an acceptable normal migration-history solution.
+
+## Catalog policy regression — Dec 3, 2026
+
+- `SecurityHardeningTest`: 17 passed / 67 assertions after replacing automatic workbook synchronization coverage with migration no-op and explicit non-overwriting seeder coverage.
+
+## Hosted schema synchronization record — Dec 3, 2026
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| TiDB UAT identity / TLS | Passed | Active `ssk-laundry-uat` MySQL-compatible Starter instance verified through the authenticated console and encrypted Laravel connection. |
+| Recovery checkpoint | Passed | TiDB Cloud automatic snapshot succeeded Dec 2 18:00 UTC and remains restorable through Dec 3 18:00 UTC. |
+| Forward migrations | Passed | The two pending Dec 2 migrations completed; 25 migration rows now recorded. |
+| Hosted record preservation | Passed | User, role, transaction, finance, inventory-item, machine, and reviewed catalog counts matched before/after migration. |
+| Hosted application smoke test | Pending | Requires deployment of the finalized release commit and non-destructive post-deployment verification. |
+- Full post-policy sequential suite: **28 files, 139 tests, 581 assertions, all exit code 0**. Evidence root: `storage/logs/per-file-regression-catalog-policy-2026-12-03/`.

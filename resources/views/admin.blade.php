@@ -168,20 +168,35 @@
         </div>
 
         <div class="metric-grid dash-kpis summary-kpis">
-            <article class="kpi-card" data-sum-kpi="sales" tabindex="0" role="button" title="Show income rows">
+            <article class="kpi-card" data-sum-kpi="sales" tabindex="0" role="button" title="Show orders recorded in this period">
                 <span>Total sales</span>
                 <strong data-sum-sales>—</strong>
-                <small data-sum-sales-sub>Paid laundry in range</small>
+                <small data-sum-sales-sub>Orders recorded in this period</small>
+            </article>
+            <article class="kpi-card" data-sum-kpi="cash" tabindex="0" role="button" title="Show money collected in this period">
+                <span>Cash received</span>
+                <strong data-sum-cash>—</strong>
+                <small>Collected in this period</small>
+            </article>
+            <article class="kpi-card" data-sum-kpi="outstanding" tabindex="0" role="button" title="Show customers who still need to pay">
+                <span>Customer payments due</span>
+                <strong data-sum-outstanding>—</strong>
+                <small data-sum-outstanding-sub>0 unpaid orders</small>
+            </article>
+            <article class="kpi-card" data-sum-kpi="retrieval" tabindex="0" role="button" title="Show payments collected on laundry release">
+                <span>Collected on release</span>
+                <strong data-sum-retrieval>—</strong>
+                <small>Part of cash received, not new sales</small>
             </article>
             <article class="kpi-card" data-sum-kpi="expenses" tabindex="0" role="button" title="Show expense rows">
-                <span>Total expenses</span>
+                <span>Paid expenses</span>
                 <strong data-sum-expenses>—</strong>
                 <small data-sum-expenses-sub>Includes stock receipts</small>
             </article>
             <article class="kpi-card is-active" data-sum-kpi="net" tabindex="0" role="button" title="Show all finance rows">
-                <span>Net amount</span>
+                <span>Cash less expenses</span>
                 <strong data-sum-net>—</strong>
-                <small data-sum-net-sub>Sales − expenses</small>
+                <small data-sum-net-sub>Cash received − paid expenses</small>
             </article>
             <article class="kpi-card" data-sum-kpi="cancelled" tabindex="0" role="button" title="Show cancelled orders">
                 <span>Cancelled orders</span>
@@ -191,8 +206,8 @@
         </div>
 
         <section class="staff-card full-card" style="margin-top:8px">
-            <div class="section-heading"><h2>Daily sales</h2><small data-sum-range-label style="color:var(--staff-muted)">—</small></div>
-            <div class="chart-bars" data-chart-sales-expenses><p class="chart-empty">Loading daily sales…</p></div>
+            <div class="section-heading"><h2>Daily cash received</h2><small data-sum-range-label style="color:var(--staff-muted)">—</small></div>
+            <div class="chart-bars" data-chart-sales-expenses><p class="chart-empty">Loading daily cash…</p></div>
         </section>
 
         <div class="dash-panels" style="margin-top:18px">
@@ -355,7 +370,7 @@
             <div data-admin-service-rows><div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">Loading services…</span></div></div>
         </section>
         <section class="staff-card full-card table-card">
-            <div class="section-heading section-heading-wrap" style="padding:16px 20px 0;margin-bottom:0"><h2>Machine rates</h2><small style="color:var(--staff-muted)">Self-service: washers are priced per load (38 min); dryers per drying time in 10-minute steps</small></div>
+            <div class="section-heading section-heading-wrap" style="padding:16px 20px 0;margin-bottom:0"><h2>Machine rates</h2><small style="color:var(--staff-muted)">Self-service prices are per washer use or configured dryer billing tier. No run-time monitoring is recorded.</small></div>
             <div class="order-row order-head rate-row"><span>Size</span><span>Service</span><span>Time</span><span>Capacity</span><span>Price (₱)</span><span>Action</span></div>
             <div data-admin-rate-rows><div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">Loading rates…</span></div></div>
             <div class="order-row rate-row" data-new-rate-row>
@@ -375,7 +390,7 @@
             <div>
                 <p class="eyebrow">Admin · Equipment</p>
                 <h1>Manage Machines</h1>
-                <p>Add, edit and retire washers and dryers, and see which are free, running or need attention.</p>
+                <p>Review machine availability, lifetime uses, and cleaning needs. This does not monitor live operation.</p>
             </div>
             <button class="action-btn-primary" type="button" data-open-add-machine>Add machine →</button>
         </div>
@@ -401,8 +416,13 @@
                     <option value="out_of_service">Out of service</option>
                 </select>
             </div>
-            <div class="order-row order-head"><span>Machine</span><span>Type · size</span><span>Status</span><span class="num">Orders</span><span>Action</span></div>
+            <div class="order-row order-head"><span>Machine</span><span>Type · size</span><span>Status</span><span class="num">Usage · cleaning</span><span>Action</span></div>
             <div data-admin-machine-rows><div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">Loading machines…</span></div></div>
+        </section>
+        <section class="staff-card full-card table-card" style="margin-top:18px">
+            <div class="section-heading" style="padding:16px 20px 0;margin-bottom:0"><div><h2>Cleaning history</h2><p>Most recent cleaning records, including the staff member who completed each one.</p></div></div>
+            <div class="order-row order-head"><span>Completed</span><span>Machine</span><span>Staff</span><span class="num">Uses before cleaning</span></div>
+            <div data-admin-cleaning-rows><div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">Loading cleaning history…</span></div></div>
         </section>
     </section>
 

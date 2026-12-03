@@ -74,6 +74,7 @@ Route::middleware(['auth', 'verified', 'staff.access', 'throttle:120,1'])->prefi
     Route::get('bootstrap', [StaffApiController::class, 'bootstrap']);
     Route::post('transactions', [StaffApiController::class, 'saveTransaction']);
     Route::patch('transactions/{transaction}/status', [StaffApiController::class, 'updateStatus']);
+    Route::post('transactions/{transaction}/machines', [StaffApiController::class, 'recordDropOffMachineUsage']);
     Route::post('transactions/{transaction}/cancel', [StaffApiController::class, 'cancelTransaction']);
     Route::post('baskets', [StaffApiController::class, 'storeBasket']);
     Route::post('attendance/clock-in', [StaffApiController::class, 'clockIn']);
@@ -82,6 +83,10 @@ Route::middleware(['auth', 'verified', 'staff.access', 'throttle:120,1'])->prefi
     Route::patch('customers/{customer}', [StaffApiController::class, 'updateCustomer']);
     Route::post('inventory/{item}/archive', [StaffApiController::class, 'archiveItem']);
     Route::post('inventory/{item}/notify-low', [StaffApiController::class, 'notifyLowStock']);
+    Route::post('machines/{machine}/cleanings', [StaffApiController::class, 'recordMachineCleaning']);
+    Route::post('expenses', [StaffApiController::class, 'recordPaidExpense']);
+    Route::get('bill-payment-options', [StaffApiController::class, 'billPaymentOptions']);
+    Route::post('bill-statements/{statement}/payments', [StaffApiController::class, 'recordBillPayment']);
     Route::get('history', [StaffApiController::class, 'history']);
     Route::post('transactions/{transaction}/receipt-email', [StaffApiController::class, 'sendReceiptEmail']);
 });

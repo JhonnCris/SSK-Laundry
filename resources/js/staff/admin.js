@@ -260,7 +260,10 @@ function renderMachines(app, data, { resetPage = false } = {}) {
     set('[data-mach-types]', `${all.filter((m) => m.type === 'washer').length} washers · ${all.filter((m) => m.type === 'dryer').length} dryers`);
     set('[data-mach-available]', all.filter((m) => m.status === 'available').length);
     set('[data-mach-inuse]', `${all.filter((m) => m.status === 'in_use').length} in use`);
-    set('[data-mach-attention]', all.filter((m) => ['maintenance', 'out_of_service'].includes(m.status)).length);
+    const needsAttention = (machine) =>
+        ['maintenance', 'out_of_service'].includes(machine.status) || Number(machine.remaining_maintenance_uses ?? 12) <= 1;
+
+    set('[data-mach-attention]', all.filter(needsAttention).length);
 
     const rows = app.querySelector('[data-admin-machine-rows]');
     if (!rows) return;
@@ -283,18 +286,30 @@ function renderMachines(app, data, { resetPage = false } = {}) {
             (!q || m.name.toLowerCase().includes(q)) &&
             (!type || m.type === type) &&
             (!status || m.status === status) &&
-            (!kpi || kpi === 'all' || (kpi === 'available' && m.status === 'available') || (kpi === 'attention' && ['maintenance', 'out_of_service'].includes(m.status)))
+            (!kpi || kpi === 'all' || (kpi === 'available' && m.status === 'available') || (kpi === 'attention' && needsAttention(m)))
     );
 
     rows.innerHTML = list.length
         ? list
               .map((m) => {
                   const [label, cls] = MACHINE_STATUS[m.status] || [m.status, 'pending'];
-                  return `<div class="order-row"><strong>${esc(m.name)}</strong><span>${m.type === 'dryer' ? 'Dryer' : 'Washer'}<br><small>${m.size === 'titan' ? 'Titan' : 'Giant'}</small></span><em class="status ${cls}">${esc(label)}</em><span class="num">${m.transactions_count ?? 0}</span><span class="user-actions"><button type="button" class="action-btn-secondary" data-edit-machine="${m.id}">Edit</button><button type="button" class="action-btn-danger" data-delete-machine="${m.id}">Delete</button></span></div>`;
+                  const remaining = Number(m.remaining_maintenance_uses ?? 12);
+                  const maintenance = remaining === 0 ? 'Cleaning due' : remaining === 1 ? '1 use left' : `${remaining} uses left`;
+                  return `<div class="order-row"><strong>${esc(m.name)}</strong><span>${m.type === 'dryer' ? 'Dryer' : 'Washer'}<br><small>${m.size === 'titan' ? 'Titan' : 'Giant'}</small></span><em class="status ${remaining <= 1 ? 'is-bad' : cls}">${esc(remaining <= 1 ? maintenance : label)}</em><span class="num">${Number(m.lifetime_usage_count ?? 0)} uses<br><small>${esc(maintenance)}</small></span><span class="user-actions"><button type="button" class="action-btn-secondary" data-edit-machine="${m.id}">Edit</button><button type="button" class="action-btn-danger" data-delete-machine="${m.id}">Delete</button></span></div>`;
               })
               .join('')
         : `<div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">${all.length ? 'No machines match these filters.' : 'No machines yet. Click Add machine.'}</span></div>`;
     paginate(rows, { reset: resetPage });
+}
+
+function renderCleaningHistory(app, data) {
+    const rows = app.querySelector('[data-admin-cleaning-rows]');
+    if (!rows) return;
+    const cleanings = data.machine_cleanings || [];
+    rows.innerHTML = cleanings.length
+        ? cleanings.map((cleaning) => `<div class="order-row"><span>${esc(String(cleaning.cleaned_at || '').replace('T', ' ').slice(0, 16) || '—')}</span><strong>${esc(cleaning.machine?.name || 'Removed machine')}</strong><span>${esc(cleaning.staff?.name || 'Unknown staff')}</span><span class="num">${Number(cleaning.remaining_uses_before ?? 0)}</span></div>`).join('')
+        : '<div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">No cleaning completion has been recorded yet.</span></div>';
+    paginate(rows, { reset: true });
 }
 
 /** Stock movement ledger with search, 8 per page. */
@@ -1008,17 +1023,21 @@ function renderSummaryAnalytics(app, data) {
         const el = app.querySelector(sel);
         if (el) el.textContent = val;
     };
-    set('[data-sum-sales]', money(m.period_sales ?? 0));
-    set('[data-sum-expenses]', money(m.period_expenses ?? 0));
-    set('[data-sum-net]', money(m.net ?? 0));
+    set('[data-sum-sales]', money(m.total_sales ?? m.period_sales ?? 0));
+    set('[data-sum-cash]', money(m.cash_received ?? 0));
+    set('[data-sum-outstanding]', money(m.outstanding_payments ?? 0));
+    set('[data-sum-retrieval]', money(m.payments_collected_on_retrieval ?? 0));
+    set('[data-sum-expenses]', money(m.paid_expenses ?? m.period_expenses ?? 0));
+    set('[data-sum-net]', money(m.cash_less_expenses ?? m.net ?? 0));
     set('[data-sum-cancelled]', String(m.cancelled_orders ?? 0));
-    set('[data-sum-sales-sub]', `${m.paid_orders || 0} paid orders`);
+    set('[data-sum-sales-sub]', 'Orders recorded in this period');
+    set('[data-sum-outstanding-sub]', `${(data.outstanding_payments || []).length} unpaid order${(data.outstanding_payments || []).length === 1 ? '' : 's'}`);
     set('[data-sum-expenses-sub]', 'Includes stock receipts');
-    set('[data-sum-net-sub]', 'Sales − expenses');
+    set('[data-sum-net-sub]', 'Cash received − paid expenses');
     set('[data-sum-range-label]', `${data.range?.from || '—'} → ${data.range?.to || '—'}`);
 
-    // Daily sales chart
-    renderBarChart(app.querySelector('[data-chart-sales-expenses]'), an.sales_by_day || [], {
+    // Daily cash chart follows collection, including valid release payments.
+    renderBarChart(app.querySelector('[data-chart-sales-expenses]'), an.cash_received_by_day || [], {
         valueKey: 'amount',
         labelKey: 'date',
     });
@@ -1077,15 +1096,18 @@ export function renderFinanceFiltered(app, data, kpi) {
     if (!body || showCancelled) return;
     let rows = data.finance || [];
     if (kpi === 'sales') rows = rows.filter((f) => f.type === 'income');
+    else if (kpi === 'cash') rows = rows.filter((f) => f.type === 'income');
+    else if (kpi === 'retrieval') rows = rows.filter((f) => f.type === 'income' && String(f.description || '').includes('(paid on release)'));
+    else if (kpi === 'outstanding') rows = (data.outstanding_payments || []).map((tx) => ({ type: 'unpaid', description: `Order #${tx.id} · ${tx.customer?.name || 'Customer'} · ${tx.status.replaceAll('_', ' ')}`, amount: tx.total_amount, staff: null }));
     else if (kpi === 'expenses') rows = rows.filter((f) => f.type === 'expense');
     if (title) {
         title.textContent =
-            kpi === 'sales' ? 'Income activity' : kpi === 'expenses' ? 'Expense activity' : 'Finance activity';
+            kpi === 'sales' ? 'Sales and payment activity' : kpi === 'cash' ? 'Cash received' : kpi === 'retrieval' ? 'Payments collected on release' : kpi === 'outstanding' ? 'Customer payments due' : kpi === 'expenses' ? 'Paid expenses' : 'Finance activity';
     }
     body.innerHTML = rows.length
         ? rows
               .map((f) => {
-                  const type = f.type === 'expense' ? 'Expense' : 'Income';
+                  const type = f.type === 'expense' ? 'Expense' : f.type === 'unpaid' ? 'Unpaid' : 'Income';
                   const who = f.staff?.name || '—';
                   return `<div class="order-row"><strong>${type}</strong><span>${esc(f.description || '—')}</span><span>${esc(who)}</span><span class="num">${money(f.amount)}</span></div>`;
               })
@@ -1547,6 +1569,7 @@ export function loadAdminBootstrap(app) {
             renderInventoryAnalytics(app, data);
             renderUsers(app, data);
             renderMachines(app, data);
+            renderCleaningHistory(app, data);
             renderServices(app, data);
             renderRates(app, data);
 

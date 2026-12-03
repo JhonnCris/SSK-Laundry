@@ -11,6 +11,7 @@ use App\Models\InventoryItem;
 use App\Models\InventoryRestock;
 use App\Models\LaundryTransaction;
 use App\Models\Machine;
+use App\Models\MachineCleaning;
 use App\Models\MachineRate;
 use App\Models\Notification;
 use App\Models\Service;
@@ -43,28 +44,44 @@ class AdminApiController extends Controller
         $fromDate = $from ? Carbon::parse($from)->startOfDay() : now()->subDays(6)->startOfDay();
 
         // Cancelled orders live in the archive records and never count as revenue.
-        $excludeCancelledIncome = fn ($q) => $q->whereNull('laundry_transaction_id')
-            ->orWhereNotIn('laundry_transaction_id', LaundryTransaction::query()->where('status', 'cancelled')->select('id'));
+        $excludeCancelledIncome = fn ($query) => $query->whereDoesntHave('laundryTransaction', fn ($transactionQuery) => $transactionQuery->where('status', 'cancelled'));
 
-        $laundrySales = LaundryTransaction::query()
+        // A sale belongs to its order date, even when the customer pays later.
+        $totalSales = (float) LaundryTransaction::query()
             ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
             ->whereBetween('created_at', [$fromDate, $toDate])
             ->sum('total_amount');
 
-        $financeIncome = FinanceTransaction::query()
+        // Cash belongs to the payment collection date. This prevents a release
+        // payment from being counted as a second sale.
+        $cashReceived = (float) FinanceTransaction::query()
             ->where($excludeCancelledIncome)
             ->where('type', 'income')
-            ->whereBetween('transaction_date', [$fromDate->toDateString(), $toDate->toDateString()])
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
             ->sum('amount');
 
-        // Prefer laundry paid totals; fall back to finance income if laundry is empty
-        $periodSales = (float) $laundrySales > 0 ? (float) $laundrySales : (float) $financeIncome;
+        $paymentsCollectedOnRetrieval = (float) FinanceTransaction::query()
+            ->where($excludeCancelledIncome)
+            ->where('type', 'income')
+            ->where('description', 'like', '%(paid on release)%')
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
+            ->sum('amount');
 
-        $periodExpense = (float) FinanceTransaction::query()
+        $paidExpenses = (float) FinanceTransaction::query()
             ->where('type', 'expense')
-            ->whereBetween('transaction_date', [$fromDate->toDateString(), $toDate->toDateString()])
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
             ->sum('amount');
+
+        $outstandingPayments = LaundryTransaction::query()
+            ->with(['customer:id,name,contact_number', 'service:id,name'])
+            ->where('status', '!=', 'cancelled')
+            ->where('payment_status', 'unpaid')
+            ->orderBy('created_at')
+            ->get(['id', 'customer_id', 'service_id', 'status', 'payment_status', 'total_amount', 'created_at']);
+        $outstandingTotal = (float) $outstandingPayments->sum('total_amount');
 
         $activeQuery = LaundryTransaction::query()
             ->whereIn('status', ['pending', 'processing', 'ready_for_pickup']);
@@ -136,13 +153,15 @@ class AdminApiController extends Controller
         $financeRows = FinanceTransaction::query()
             ->where($excludeCancelledIncome)
             ->with('staff:id,name')
-            ->whereBetween('transaction_date', [$fromDate->toDateString(), $toDate->toDateString()])
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
             ->latest('transaction_date')
             ->limit(200)
             ->get();
         $financeTotal = FinanceTransaction::query()
             ->where($excludeCancelledIncome)
-            ->whereBetween('transaction_date', [$fromDate->toDateString(), $toDate->toDateString()])
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
             ->count();
 
         $receiptsInRange = InventoryRestock::query()
@@ -151,7 +170,10 @@ class AdminApiController extends Controller
         $receiptsSpend = (float) (clone $receiptsInRange)->sum('cost');
 
         $machines = Machine::query()->withCount('transactions')->orderBy('name')->get();
-        $machinesMaintenance = $machines->whereIn('status', ['maintenance', 'out_of_service'])->values();
+        $machineCleanings = MachineCleaning::query()->with(['machine:id,name', 'staff:id,name'])->latest('cleaned_at')->limit(100)->get();
+        $machinesMaintenance = $machines
+            ->filter(fn (Machine $machine): bool => in_array($machine->status, ['maintenance', 'out_of_service'], true) || $machine->remaining_maintenance_uses <= 1)
+            ->values();
 
         $inventory = InventoryItem::query()->where('status', 'active')->with('category:id,name')->orderBy('name')->get();
         $categories = InventoryCategory::query()->orderBy('name')->get();
@@ -174,10 +196,9 @@ class AdminApiController extends Controller
                 return $row;
             });
 
-        // Daily sales series (paid laundry) for charts
-        $paidInRange = LaundryTransaction::query()
+        // Sale analysis uses the order date, independently from payment timing.
+        $salesInRange = LaundryTransaction::query()
             ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
             ->whereBetween('created_at', [$fromDate, $toDate])
             ->get(['id', 'total_amount', 'created_at', 'transaction_type', 'service_id']);
 
@@ -189,7 +210,7 @@ class AdminApiController extends Controller
             $salesByDay[$key] = 0.0;
             $cursor->addDay();
         }
-        foreach ($paidInRange as $tx) {
+        foreach ($salesInRange as $tx) {
             $key = $tx->created_at->toDateString();
             if (isset($salesByDay[$key])) {
                 $salesByDay[$key] += (float) $tx->total_amount;
@@ -200,10 +221,24 @@ class AdminApiController extends Controller
             'amount' => round($amount, 2),
         ])->values();
 
+        // Cash-received series follows actual payment collection dates.
+        $cashReceivedByDay = FinanceTransaction::query()
+            ->where($excludeCancelledIncome)
+            ->where('type', 'income')
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
+            ->selectRaw('transaction_date as date, SUM(amount) as amount')
+            ->groupBy('transaction_date')
+            ->orderBy('transaction_date')
+            ->get()
+            ->map(fn ($r) => ['date' => Carbon::parse($r->date)->toDateString(), 'amount' => round((float) $r->amount, 2)])
+            ->values();
+
         // Expense series from finance
         $expenseByDay = FinanceTransaction::query()
             ->where('type', 'expense')
-            ->whereBetween('transaction_date', [$fromDate->toDateString(), $toDate->toDateString()])
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
             ->selectRaw('transaction_date as date, SUM(amount) as amount')
             ->groupBy('transaction_date')
             ->orderBy('transaction_date')
@@ -233,8 +268,8 @@ class AdminApiController extends Controller
             ->values();
 
         $typeMix = [
-            'drop_off' => (int) $paidInRange->where('transaction_type', 'drop_off')->count(),
-            'self_service' => (int) $paidInRange->where('transaction_type', 'self_service')->count(),
+            'drop_off' => (int) $salesInRange->where('transaction_type', 'drop_off')->count(),
+            'self_service' => (int) $salesInRange->where('transaction_type', 'self_service')->count(),
         ];
 
         // Busiest hours (0–23) from all transactions created in range
@@ -253,7 +288,7 @@ class AdminApiController extends Controller
         ])->values();
 
         // Popular products (transaction_items in range)
-        $txIds = $paidInRange->pluck('id');
+        $txIds = $salesInRange->pluck('id');
         $popularProducts = [];
         if ($txIds->isNotEmpty()) {
             $popularProducts = DB::table('transaction_items')
@@ -275,7 +310,8 @@ class AdminApiController extends Controller
         }
 
         $expensesByCategory = FinanceTransaction::query()->where('type', 'expense')
-            ->whereBetween('transaction_date', [$fromDate->toDateString(), $toDate->toDateString()])
+            ->whereDate('transaction_date', '>=', $fromDate->toDateString())
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
             ->get(['category', 'amount'])
             ->groupBy(fn ($f) => $f->category ?? 'other')
             ->map(fn ($rows, $category) => ['category' => $category, 'amount' => round((float) $rows->sum('amount'), 2)])
@@ -293,11 +329,18 @@ class AdminApiController extends Controller
             'metrics' => [
                 'active_laundry' => $activeCount,
                 'status_breakdown' => $statusBreakdown,
-                'period_sales' => $periodSales,
-                'today_sales' => $periodSales,
-                'today_expenses' => $periodExpense,
-                'period_expenses' => $periodExpense,
-                'net' => $periodSales - $periodExpense,
+                'total_sales' => round($totalSales, 2),
+                'cash_received' => round($cashReceived, 2),
+                'outstanding_payments' => round($outstandingTotal, 2),
+                'payments_collected_on_retrieval' => round($paymentsCollectedOnRetrieval, 2),
+                'paid_expenses' => round($paidExpenses, 2),
+                'cash_less_expenses' => round($cashReceived - $paidExpenses, 2),
+                // Legacy fields remain for existing dashboard consumers during transition.
+                'period_sales' => round($totalSales, 2),
+                'today_sales' => round($totalSales, 2),
+                'today_expenses' => round($paidExpenses, 2),
+                'period_expenses' => round($paidExpenses, 2),
+                'net' => round($cashReceived - $paidExpenses, 2),
                 'low_stock_count' => $lowStock->count(),
                 'completed_orders' => $completedCount,
                 'paid_orders' => $paidOrdersCount,
@@ -318,7 +361,9 @@ class AdminApiController extends Controller
                 ->latest()->limit(30)->get(['id', 'message', 'notifiable_id', 'created_at']),
             'cancelled_orders' => $cancelledOrders,
             'finance' => $financeRows,
+            'outstanding_payments' => $outstandingPayments,
             'machines' => $machines,
+            'machine_cleanings' => $machineCleanings,
             'machine_rates' => MachineRate::query()->orderBy('size')->orderBy('kind')->orderBy('minutes')->get(),
             'machines_attention' => $machinesMaintenance,
             'bills_attention' => $billsAttention,
@@ -332,6 +377,7 @@ class AdminApiController extends Controller
             'staff_attendance' => $staffAttendance,
             'analytics' => [
                 'sales_by_day' => $salesSeries,
+                'cash_received_by_day' => $cashReceivedByDay,
                 'expenses_by_day' => $expenseByDay,
                 'expenses_by_category' => $expensesByCategory,
                 'service_mix' => $serviceMix,
@@ -551,9 +597,9 @@ class AdminApiController extends Controller
             ->orderBy('created_at')->get();
         $finance = FinanceTransaction::query()
             ->with('staff:id,name')
-            ->where(fn ($q) => $q->whereNull('laundry_transaction_id')
-                ->orWhereNotIn('laundry_transaction_id', LaundryTransaction::query()->where('status', 'cancelled')->select('id')))
-            ->whereBetween('transaction_date', [$from->toDateString(), $to->toDateString()])
+            ->whereDoesntHave('laundryTransaction', fn ($transactionQuery) => $transactionQuery->where('status', 'cancelled'))
+            ->whereDate('transaction_date', '>=', $from->toDateString())
+            ->whereDate('transaction_date', '<=', $to->toDateString())
             ->orderBy('transaction_date')->get();
 
         return response()->json(['orders' => $orders, 'finance' => $finance]);

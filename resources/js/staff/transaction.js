@@ -95,11 +95,11 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             const on = isFree && picked().has(m.id);
             const r = m.type === 'washer' ? rateFor(m.size, 'wash') : null;
             const info = `${SIZE_LABEL[m.size] || m.size}${r?.capacity_kg ? ` · up to ${Number(r.capacity_kg)} kg` : ' dryer'}`;
-            const price = m.type === 'washer' ? `${money(r?.price)} · ${WASH_MINUTES} min` : on ? 'Choose time below' : 'Priced by time';
+            const price = m.type === 'washer' ? `${money(r?.price)} per use` : on ? 'Choose billing option below' : 'Price by billing option';
             const state = isFree ? (on ? 'Selected ✓' : 'Tap to add') : m.status.replace(/_/g, ' ');
             const minutes = on && m.type === 'dryer'
-                ? `<select data-pick-minutes="${m.id}" aria-label="Drying time for ${esc(m.name)}">${dryMinutesFor(m.size)
-                      .map((min) => `<option value="${min}"${min === (pickedLines().find((l) => l.id === m.id)?.minutes) ? ' selected' : ''}>${min} min · ${money(rateFor(m.size, 'dry', min)?.price)}</option>`)
+                ? `<select data-pick-minutes="${m.id}" aria-label="Dryer billing option for ${esc(m.name)}">${dryMinutesFor(m.size)
+                      .map((min) => `<option value="${min}"${min === (pickedLines().find((l) => l.id === m.id)?.minutes) ? ' selected' : ''}>${money(rateFor(m.size, 'dry', min)?.price)} billing tier</option>`)
                       .join('')}</select>`
                 : '';
             return `<div class="machine-tile${on ? ' is-selected' : ''}${isFree ? '' : ' is-busy'}"><button type="button" data-pick-machine="${m.id}" aria-pressed="${on}" ${isFree ? '' : 'disabled'}><strong>${esc(m.name)}</strong><small>${esc(info)}</small><span class="tile-price">${esc(price)}</span><em>${esc(state)}</em></button>${minutes}</div>`;
@@ -221,7 +221,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             preview.hidden = !(s.selfService && s.machines.length);
             const strong = preview.querySelector('strong');
             if (strong) {
-                strong.textContent = `${money(s.service.amount)} (${s.machines.map((l) => `${l.name} ${l.minutes} min ${money(l.price)}`).join(' + ')})`;
+                strong.textContent = `${money(s.service.amount)} (${s.machines.map((l) => `${l.name} ${money(l.price)}`).join(' + ')})`;
             }
         }
         const bar = app.querySelector('[data-machine-total]');
@@ -318,7 +318,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
 
         if (s.hasLaundry) {
             if (s.selfService) {
-                s.machines.forEach((l) => line(`${l.name} (${SIZE_LABEL[l.size] || l.size}) · ${l.minutes} min`, l.price));
+                s.machines.forEach((l) => line(`${l.name} (${SIZE_LABEL[l.size] || l.size})`, l.price));
                 detail(`Machines used: ${machineSummaryText(s.machines)}`);
             } else {
                 line(`Drop Off – ${plain(s.service.label)}`, s.serviceAmount);

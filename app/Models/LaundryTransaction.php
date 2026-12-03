@@ -77,7 +77,7 @@ class LaundryTransaction extends Model
         $usages = $this->relationLoaded('machineUsages') ? $this->machineUsages : $this->machineUsages()->with('machine:id,type')->get();
         $parts = [];
         foreach (['washer' => 'washer', 'dryer' => 'dryer'] as $type => $word) {
-            $n = $usages->filter(fn ($u) => $u->machine?->type === $type)->count();
+            $n = $usages->filter(fn ($u) => $u->machine?->type === $type)->sum('usage_count');
             if ($n) {
                 $parts[] = $n.' '.$word.($n > 1 ? 's' : '');
             }

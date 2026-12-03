@@ -10,6 +10,8 @@
 <button data-screen="transactions" data-needs-duty><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M8 9v11"/><path d="M12 14h5M12 18h4"/></svg><span>New transaction</span></button>
 <button data-screen="queue"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8M8 12h8M8 17h5"/></svg><span>Active Laundry</span><b data-nav-badge="queue" hidden>0</b></button>
 <button data-screen="sales"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 8h8M8 12h4M8 16h8"/><path d="M16 12v4"/></svg><span>Sales</span></button>
+<button data-screen="expenses" data-needs-duty><span>Paid expense</span></button>
+<button data-screen="maintenance" data-needs-duty><span>Machine cleaning</span><b data-nav-badge="maintenance" hidden>0</b></button>
 <button class="stock-group-toggle" type="button" data-stock-toggle aria-expanded="true" aria-controls="stock-subnav"><svg viewBox="0 0 24 24"><path d="M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10"/></svg><span>Stocks</span><svg class="stock-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
 <div class="stock-subnav" id="stock-subnav" data-stock-subnav>
 <button data-screen="inventory"><span>Inventory</span><b data-nav-badge="inventory" hidden>0</b></button>
@@ -102,7 +104,7 @@
         <div data-row-basket><dt>Basket tag</dt><dd data-summary-tag>—</dd></div>
         <div data-row-service><dt>Service</dt><dd data-summary-service>—</dd></div>
         <div data-row-kg hidden><dt>Load weight</dt><dd data-summary-kg>—</dd></div>
-        <div data-row-duration hidden><dt>Machines</dt><dd data-summary-duration>—</dd></div>
+        <div data-row-duration hidden><dt>Machines selected</dt><dd data-summary-duration>—</dd></div>
         <div data-row-service-type hidden><dt>Service type</dt><dd data-summary-service-type>—</dd></div>
     </dl>
     <dl data-summary-items-block data-summary-items hidden></dl>
@@ -301,6 +303,7 @@
 <div class="order-row sale-row sale-head"><span>Order</span><span>Date</span><span>Customer</span><span>Status</span><span>Total</span><span>Receipt</span></div>
 <div data-sale-rows><div class="order-row"><span>Loading sales records…</span></div></div>
 </section></section>
+<section class="prototype-panel" data-panel="expenses"><div class="page-intro"><div><p class="eyebrow">Already paid</p><h1>Record paid expense</h1><p>Use an existing bill when Admin already set it up; otherwise record a standalone cost.</p></div></div><section class="staff-card full-card"><div class="transaction-layout"><div class="transaction-main"><label class="modal-field">What are you recording?<select data-staff-expense-mode><option value="bill">Payment for an existing bill</option><option value="standalone">Other paid expense</option></select></label><div data-staff-bill-fields><label class="modal-field">Existing bill<select data-staff-expense-bill><option value="">Loading unpaid bills…</option></select></label><p class="modal-hint" data-staff-bill-balance>Select a bill to see its remaining balance.</p></div><div data-staff-standalone-fields hidden><label class="modal-field">What was paid for<input data-staff-expense-description maxlength="160" placeholder="e.g. Repair supplies"></label><label class="modal-field">Category<select data-staff-expense-category><option value="utilities">Utilities</option><option value="rent">Rent</option><option value="tax">Tax</option><option value="supplies">Supplies</option><option value="repairs">Repairs</option><option value="other">Other</option></select></label></div><label class="modal-field">Amount paid<input type="number" data-staff-expense-amount min="0.01" step="0.01"></label><label class="modal-field">Payment date<input type="date" data-staff-expense-date></label><label class="modal-field">Receipt/reference <small>(optional)</small><input data-staff-expense-reference maxlength="80"></label><p class="form-error" data-staff-expense-error hidden></p><button class="action-btn-primary" type="button" data-save-staff-expense>Save paid expense</button></div></div></section></section>
 <section class="prototype-panel" data-panel="customers">
 <div class="page-intro">
     <div>
@@ -323,6 +326,7 @@
     <div data-customer-rows></div>
 </section>
 </section>
+<section class="prototype-panel" data-panel="maintenance"><div class="page-intro"><div><h1>Machine cleaning</h1><p>Record actual cleaning after it is done. Uses count machine use, not time.</p></div></div><section class="staff-card full-card table-card"><div class="order-row order-head"><span>Machine</span><span>Lifetime uses</span><span>Cleaning status</span><span>Action</span></div><div data-maintenance-rows></div></section></section>
 <section class="prototype-panel" data-panel="inventory"><div class="page-intro"><div><p class="eyebrow">Stock overview</p><h1>Inventory Tracking</h1><p>View stock levels and archive damaged, spoiled, or expired items. New stock is added by Admin through Procurement.</p></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap">
 <button class="action-btn-secondary" type="button" data-open-archive title="Mark stock as expired, spoiled, or damaged">Archive item →</button>
@@ -379,6 +383,17 @@
 </section>
 </section>
 </section>
+<div class="modal-backdrop" data-machine-use-modal hidden>
+<section class="profile-modal action-modal" role="dialog" aria-modal="true" aria-labelledby="machine-use-modal-title">
+    <button class="modal-close" data-close-machine-use type="button" aria-label="Close machine use form">×</button>
+    <h2 id="machine-use-modal-title">Record actual machine use</h2>
+    <p class="modal-hint">Select only machines that actually finished this drop-off order. This does not change the customer charge.</p>
+    <input type="hidden" data-machine-use-transaction>
+    <div data-machine-use-rows></div>
+    <p class="form-error" data-machine-use-error hidden></p>
+    <div class="modal-actions"><button class="action-btn-secondary" data-close-machine-use type="button">Cancel</button><button class="action-btn-primary" data-submit-machine-use type="button">Save actual use</button></div>
+</section>
+</div>
 <div class="modal-backdrop" data-modal hidden><section class="profile-modal" role="dialog" aria-modal="true" aria-label="Account settings"><button class="modal-close" data-close-modal type="button" aria-label="Close account menu">×</button>
 <div data-modal-view="menu"><span class="profile-avatar">SS</span><h2>{{ auth()->user()->name }}</h2><p>{{ auth()->user()->email }}</p><div class="settings-options"><button data-show-view="profile" type="button">Edit profile settings <span>›</span></button><button data-show-view="password" type="button">Change password <span>›</span></button><button data-show-view="display" type="button">Display settings <span>›</span></button><button data-show-view="language" type="button">Language <span>›</span></button><form method="POST" action="{{ route('logout') }}">@csrf<button class="logout-button" type="submit">Log out</button></form></div></div>
 <div data-modal-view="profile" hidden><button class="text-button" data-show-view="menu" type="button">‹ Back</button><h2>Edit profile</h2><livewire:settings.profile-modal-form /></div>

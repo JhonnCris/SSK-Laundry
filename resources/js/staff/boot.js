@@ -14,6 +14,8 @@ import { toast } from './core.js';
 import { applyLocale, currentLocale } from './i18n.js';
 import { createTransaction } from './transaction.js';
 import { handleSalesClick, handleSalesInput, loadSales } from './sales.js';
+import { handleMaintenanceClick, renderMaintenance } from './maintenance.js';
+import { handleStaffExpenseClick, handleStaffExpenseInput, loadStaffBillOptions } from './expenses.js';
 
 export function bootStaffApp() {
     const app = document.querySelector('[data-staff-app]');
@@ -45,7 +47,7 @@ export function bootStaffApp() {
     ctx.update = tx.update;
     ctx.collectOnRelease = tx.collectOnRelease;
     ctx.resetTransactionForm = tx.resetTransactionForm;
-    ctx.loadStaffBootstrap = () => (app.dataset.role === 'admin' ? loadAdminBootstrap(app) : loadStaffBootstrap(app, tx.update));
+    ctx.loadStaffBootstrap = () => (app.dataset.role === 'admin' ? loadAdminBootstrap(app) : loadStaffBootstrap(app, () => { tx.update(); renderMaintenance(app, app._bootstrap || {}); }));
 
     // Hide overlays on load
     document.querySelectorAll('.modal-backdrop[hidden]').forEach((el) => {
@@ -64,6 +66,7 @@ export function bootStaffApp() {
         }
 
         if (t.closest('[data-screen="sales"]')) loadSales(app);
+        if (t.closest('[data-screen="expenses"]')) loadStaffBillOptions(app).catch((error) => openError('Bill options', error));
         if (t.closest('[data-screen="audit"]')) loadAudit(app, 1);
         if (t.closest('[data-screen="bills"]')) loadBills(app);
         if (handleModalClick(t, e)) return;
@@ -73,6 +76,8 @@ export function bootStaffApp() {
         if (handleAdminClick(t, e, ctx)) return;
         if (handleBillsClick(t, e, ctx)) return;
         if (handleInventoryClick(t, e, ctx)) return;
+        if (handleMaintenanceClick(t, e, ctx)) return;
+        if (handleStaffExpenseClick(t, e, ctx)) return;
         if (handleQueueClick(t, e, ctx)) return;
         if (handleSalesClick(t, e, app, showModal)) return;
         if (tx.handleTransactionClick(t, e)) return;
@@ -95,6 +100,7 @@ export function bootStaffApp() {
             return;
         }
         if (handleSalesInput(t, app)) return;
+        if (handleStaffExpenseInput(t, app)) return;
         if (tx.handleTransactionInput(t)) return;
     });
 

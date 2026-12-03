@@ -7,11 +7,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TransactionMachine extends Model
 {
-    protected $fillable = ['laundry_transaction_id', 'machine_id', 'minutes', 'price'];
+    protected $fillable = ['laundry_transaction_id', 'machine_id', 'minutes', 'price', 'usage_count'];
 
     protected function casts(): array
     {
-        return ['price' => 'decimal:2'];
+        return ['price' => 'decimal:2', 'usage_count' => 'integer'];
     }
 
     public function transaction(): BelongsTo

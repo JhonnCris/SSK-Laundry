@@ -136,7 +136,10 @@ export function renderStaffLists(app, data) {
                           ? `<button type="button" class="queue-undo-btn" data-set-status="${tx.id}" data-next-status="${prev}" data-undo="1" title="Undo last status change">Undo → ${statusLabel(prev)}</button>`
                           : '';
                       const cancelBtn = `<button type="button" class="queue-cancel-btn" data-cancel-order="${tx.id}" title="Cancel this order and return its stock">Cancel order</button>`;
-                      const actions = `${forwardBtn}${undoBtn}${cancelBtn}`;
+                      const machineBtn = tx.transaction_type === 'drop_off' && ['processing', 'ready_for_pickup'].includes(tx.status)
+                          ? `<button type="button" class="queue-undo-btn" data-record-machine-use="${tx.id}" title="Record the machines that actually finished this drop-off order">Record machine use</button>`
+                          : '';
+                      const actions = `${machineBtn}${forwardBtn}${undoBtn}${cancelBtn}`;
                       return `<div class="order-row"><strong>${esc(basket)}</strong><span>${esc(cust)}${unpaidBadge}</span><span>${esc(svc)}${machine}</span><span><em class="status ${statusClass(tx.status)}">${statusLabel(tx.status)}</em></span><span class="queue-action-cell">${actions}</span></div>`;
                   })
                   .join('')

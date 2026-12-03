@@ -104,7 +104,18 @@ class BillsApiController extends Controller
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $payment = DB::transaction(function () use ($statement, $data) {
+        $payment = $this->recordExistingStatementPayment($statement, $data, $this->staffId());
+
+        $statement = $statement->fresh(['bill', 'payments']);
+        $this->audit('bill.payment_recorded', ['bill' => $statement->bill->name, 'month' => $statement->period_month, 'amount' => (float) $payment->amount]);
+
+        return response()->json(['payment' => $payment, 'statement' => $statement->toRow()], 201);
+    }
+
+    /** @param array{amount: mixed, amount_due?: mixed, paid_on?: mixed, reference_no?: mixed, notes?: mixed} $data */
+    public function recordExistingStatementPayment(BillStatement $statement, array $data, ?int $staffId): FinanceTransaction
+    {
+        return DB::transaction(function () use ($statement, $data, $staffId) {
             $statement = BillStatement::query()->with(['bill', 'payments'])->lockForUpdate()->findOrFail($statement->id);
             if (isset($data['amount_due'])) {
                 $statement->update(['amount_due' => $data['amount_due']]);
@@ -124,16 +135,11 @@ class BillsApiController extends Controller
                 'bill_statement_id' => $statement->id,
                 'reference_no' => $data['reference_no'] ?? null,
                 'amount' => $data['amount'],
-                'staff_id' => $this->staffId(),
+                'staff_id' => $staffId,
                 'transaction_date' => $data['paid_on'] ?? today()->toDateString(),
                 'notes' => $data['notes'] ?? null,
             ]);
         });
-
-        $statement = $statement->fresh(['bill', 'payments']);
-        $this->audit('bill.payment_recorded', ['bill' => $statement->bill->name, 'month' => $statement->period_month, 'amount' => (float) $payment->amount]);
-
-        return response()->json(['payment' => $payment, 'statement' => $statement->toRow()], 201);
     }
 
     /** A one-off expense that is not a recurring bill (repairs, supplies...). */

@@ -7,6 +7,7 @@ use App\Models\LaundryTransaction;
 use App\Models\Service;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\SeptemberWorkbookCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -101,7 +102,24 @@ it('lists priced supot as a counter item and excludes products without a sale pr
         ->and(collect($items)->pluck('name')->all())->not->toContain('Unpriced supply');
 });
 
-it('syncs only the September workbook products with listed prices', function () {
+it('does not import September workbook catalog data through migrations', function () {
+    expect(InventoryItem::query()->whereIn('name', ['Zonrox ColorSafe', 'Water', 'Water Big'])->count())->toBe(0);
+});
+
+it('optionally initializes missing September workbook products without overwriting existing catalog data', function () {
+    $categoryId = InventoryCategory::query()->firstOrCreate(['name' => 'Snack/Drink'])->id;
+    $waterBig = InventoryItem::query()->create([
+        'inventory_category_id' => $categoryId,
+        'name' => 'Water Big',
+        'unit' => 'bottle',
+        'unit_price' => 20,
+        'quantity_on_hand' => 30,
+        'low_stock_threshold' => 5,
+        'status' => 'archived',
+    ]);
+
+    $this->seed(SeptemberWorkbookCatalogSeeder::class);
+
     $prices = InventoryItem::query()
         ->whereIn('name', ['Supot - transparent', 'Supot - blue', 'Zonrox', 'Zonrox ColorSafe', 'Water', 'Water Big'])
         ->pluck('unit_price', 'name')
@@ -114,8 +132,14 @@ it('syncs only the September workbook products with listed prices', function () 
         'Zonrox' => 8.0,
         'Zonrox ColorSafe' => 10.0,
         'Water' => 20.0,
-        'Water Big' => 30.0,
+        'Water Big' => 20.0,
     ]);
+
+    expect($waterBig->fresh()->status)->toBe('archived')
+        ->and($waterBig->fresh()->quantity_on_hand)->toBe(30);
+
+    $this->seed(SeptemberWorkbookCatalogSeeder::class);
+    expect(InventoryItem::query()->where('name', 'Water Big')->count())->toBe(1);
 });
 
 it('records supot with a laundry service in one paid transaction', function () {

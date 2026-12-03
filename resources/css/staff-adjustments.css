@@ -2024,6 +2024,53 @@ button.outline-action:hover,
 [data-panel="customers"] .table-card .order-row { min-width: 760px; }
 [data-panel="procurement"] .table-card .order-row { min-width: 700px; }
 
+/* Machine cleaning is an immediate Staff action, so its controls stay visible on a phone. */
+@media (max-width: 520px) {
+    [data-panel="maintenance"] .table-card {
+        overflow-x: visible;
+    }
+
+    [data-panel="maintenance"] .order-row {
+        grid-template-columns: minmax(0, 1fr) !important;
+        min-width: 0 !important;
+        gap: 8px;
+        padding: 14px 16px;
+    }
+
+    [data-panel="maintenance"] .order-row.order-head {
+        display: none;
+    }
+
+    [data-panel="maintenance"] .maintenance-row > span {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    [data-panel="maintenance"] .maintenance-uses::before {
+        content: 'Lifetime uses';
+        color: var(--staff-muted);
+    }
+
+    [data-panel="maintenance"] .maintenance-status::before {
+        content: 'Cleaning status';
+        color: var(--staff-muted);
+    }
+
+    [data-panel="maintenance"] .maintenance-action {
+        margin-top: 4px;
+    }
+
+    [data-panel="maintenance"] .maintenance-action button {
+        min-height: 44px;
+        width: 100%;
+    }
+
+    [data-panel="maintenance"] .maintenance-alert-row > span {
+        grid-column: auto !important;
+    }
+}
+
 /* Manage users action cell */
 [data-panel="manage-users"] .user-actions {
     display: flex;
