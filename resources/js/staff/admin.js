@@ -1319,50 +1319,60 @@ function openExportModal(app, preset) {
 
 function buildFullReport(app, data, meta = []) {
     const m = data.metrics || {};
+    const orders = data.recent_orders || [];
+    const selfServiceOrders = orders.filter((tx) => tx.transaction_type === 'self_service');
+    const dropOffOrders = orders.filter((tx) => tx.transaction_type === 'drop_off');
+    const income = (data.finance || []).filter((entry) => entry.type === 'income');
+    const releasePayments = income.filter((entry) => String(entry.description || '').includes('(paid on release)'));
+    const expenses = (data.finance || []).filter((entry) => entry.type === 'expense');
+    const itemSummary = (tx) => (tx.inventory_items || [])
+        .map((item) => `${item.name} ×${item.pivot?.quantity ?? 0}`)
+        .join('; ');
+    const orderRows = (rows) => rows.map((tx) => [
+        String(tx.created_at || '').slice(0, 10),
+        tx.basket_tag?.code || `#${tx.id}`,
+        tx.customer?.name || '',
+        tx.service?.name || tx.transaction_type || '',
+        itemSummary(tx),
+        tx.total_amount ?? 0,
+        tx.payment_status || '',
+        tx.status || '',
+    ]);
     const rows = [
         ...meta,
-        H(['Section', 'Field', 'Value']),
-        ['Metrics', 'Active laundry', m.active_laundry ?? 0],
-        ['Metrics', 'Period sales', m.period_sales ?? 0],
-        ['Metrics', 'Period expenses', m.period_expenses ?? 0],
-        ['Metrics', 'Net', m.net ?? 0],
-        ['Metrics', 'Low stock count', m.low_stock_count ?? 0],
-        ['Metrics', 'Paid orders', m.paid_orders ?? 0],
-        ['Metrics', 'Claimed orders', m.completed_orders ?? 0],
-        ['Metrics', 'Machines attention', m.machines_attention ?? 0],
+        H(['CASH SUMMARY', 'AMOUNT', 'NOTES']),
+        ['Total sales', m.period_sales ?? 0, 'Orders recorded in this date range'],
+        ['Total cash received', m.cash_received ?? 0, 'Payments collected in this date range'],
+        ['Payments received upon retrieval', m.payments_collected_on_retrieval ?? 0, 'Already included in total cash received'],
+        ['Outstanding unpaid drop-off', m.outstanding_payments ?? 0, 'Balance remaining at the report cutoff'],
+        ['Paid expenses', m.paid_expenses ?? m.period_expenses ?? 0, 'Expense payments recorded in this date range'],
+        ['Cash received less paid expenses', m.cash_less_expenses ?? m.net ?? 0, 'Collected cash minus paid expenses'],
         [],
-        H(['Orders', 'Basket', 'Customer', 'Service', 'Amount', 'Status', 'Payment']),
-        ...(data.recent_orders || []).map((tx) => [
-            'Order',
-            tx.basket_tag?.code || '#' + tx.id,
-            tx.customer?.name || '',
-            tx.service?.name || tx.transaction_type || '',
-            tx.total_amount ?? 0,
-            tx.status || '',
-            tx.payment_status || '',
-        ]),
+        H(['SELF SERVICE', 'BASKET', 'CUSTOMER', 'SERVICE', 'PRODUCTS', 'AMOUNT', 'PAYMENT', 'STATUS']),
+        ...orderRows(selfServiceOrders),
+        ['Self-service subtotal', '', '', '', '', selfServiceOrders.reduce((sum, tx) => sum + Number(tx.total_amount || 0), 0), '', ''],
         [],
-        H(['Low stock', 'Item', 'On hand', 'Threshold']),
-        ...(data.low_stock || []).map((i) => [
-            'Stock',
-            i.name,
-            i.quantity_on_hand,
-            i.low_stock_threshold,
-        ]),
+        H(['DROP OFF', 'BASKET', 'CUSTOMER', 'SERVICE', 'PRODUCTS', 'AMOUNT', 'PAYMENT', 'STATUS']),
+        ...orderRows(dropOffOrders),
+        ['Drop-off subtotal', '', '', '', '', dropOffOrders.reduce((sum, tx) => sum + Number(tx.total_amount || 0), 0), '', ''],
         [],
-        H(['Machines', 'Name', 'Type', 'Status']),
-        ...(data.machines || []).map((x) => ['Machine', x.name, x.type, x.status]),
+        H(['PAYMENTS RECEIVED UPON RETRIEVAL', 'DATE', 'DESCRIPTION', 'RECORDED BY', 'AMOUNT']),
+        ...releasePayments.map((entry) => ['Collection', entry.transaction_date || '', entry.description || '', entry.staff?.name || '', entry.amount ?? 0]),
+        ['Retrieval-payment subtotal', '', '', '', releasePayments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)],
         [],
-        H(['Popular products', 'Name', 'Qty', 'Revenue']),
-        ...((data.analytics || {}).popular_products || []).map((p) => [
-            'Product',
-            p.name,
-            p.qty_sold,
-            p.revenue,
-        ]),
+        H(['PAID EXPENSES', 'DATE', 'DESCRIPTION', 'CATEGORY', 'RECORDED BY', 'AMOUNT']),
+        ...expenses.map((entry) => ['Expense', entry.transaction_date || '', entry.description || '', EXPENSE_CATEGORY[entry.category] || 'Other', entry.staff?.name || '', entry.amount ?? 0]),
+        ['Paid-expense subtotal', '', '', '', '', expenses.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)],
         [],
-        H(['Sales by day', 'Date', 'Amount']),
-        ...((data.analytics || {}).sales_by_day || []).map((d) => ['Sales', d.date, d.amount]),
+        H(['OUTSTANDING UNPAID DROP-OFF', 'CUSTOMER', 'SERVICE', 'ORDER DATE', 'BALANCE', 'LAUNDRY STATUS']),
+        ...(data.outstanding_payments || []).map((tx) => ['Outstanding', tx.customer?.name || '', tx.service?.name || tx.transaction_type || '', String(tx.created_at || '').slice(0, 10), tx.outstanding_amount ?? tx.total_amount ?? 0, tx.status || '']),
+        [],
+        H(['DAILY TOTALS', 'DATE', 'TOTAL SALES', 'CASH RECEIVED', 'PAID EXPENSES']),
+        ...((data.analytics || {}).sales_by_day || []).map((day) => {
+            const cash = ((data.analytics || {}).cash_received_by_day || []).find((entry) => entry.date === day.date)?.amount ?? 0;
+            const expense = ((data.analytics || {}).expenses_by_day || []).find((entry) => entry.date === day.date)?.amount ?? 0;
+            return ['Daily total', day.date, day.amount, cash, expense];
+        }),
     ];
     const from = data.range?.from || 'range';
     const to = data.range?.to || '';

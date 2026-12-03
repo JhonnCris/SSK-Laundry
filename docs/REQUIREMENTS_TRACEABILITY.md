@@ -138,3 +138,33 @@ npm run build
 - **TiDB UAT safety:** Verified `ssk-laundry-uat` as the active MySQL-compatible Starter instance. A successful managed automatic snapshot is available through Dec 3 18:00 UTC; this is the recovery path before the forward migration.
 - **Schema alignment:** The hosted UAT database now records all 25 migrations. The two additive maintenance/idempotency migrations completed successfully. Pre/post comparison preserved two users (one Admin, one Staff), three transactions, five finance rows, ten inventory items, three machines, and the existing hosted catalog rows.
 - **Catalog policy:** The previously recorded historical catalog migration was not rerun. No September workbook seeder was executed and no hosted price, status, quantity, or product was reconciled from local data.
+
+### Hosted deployment smoke evidence — Dec 3, 2026
+
+| Requirement | Hosted evidence | Status |
+| --- | --- | --- |
+| Release deployment / HTTPS health | Render auto-deployed commit `75d3675`; build, Apache/PHP startup, and `/up` health checks passed. Public HTTPS login is available. | Passed |
+| Admin authorization and reporting | Admin console rendered report separation for sales, cash, release collections, expenses, and net; no debug output. | Passed smoke check |
+| Staff authorization / attendance gating | Staff dashboard rendered; restricted operational actions remained attendance-gated; direct `/admin` redirected to Staff. | Passed smoke check |
+| Maintenance interface | Admin machine management rendered lifetime counts and remaining-use fields without live-machine monitoring. | Passed smoke check |
+| Hosted CSV availability | Authenticated Admin downloaded a valid Full Summary CSV and its represented sales/expense values reconciled. | Passed; layout pending |
+
+### Client revision consolidation — Dec 3, 2026
+
+| Requirement | Current local evidence | Status |
+| --- | --- | --- |
+| Financial CSV separates sales, cash, retrieval payments, outstanding drop-off, expenses, and cash less expenses | Full Summary CSV implementation changed; cutoff calculation regression passed; workbook grouping inspected. | Implemented; browser download pending |
+| Retrieval collections are not double-counted as sales or cash | Financial reporting tests cover later release collection and cutoff balance. | Verified automated |
+| Audible maintenance alert is truthful under autoplay restrictions | Shared Web Audio context, explicit enable/test control, persisted opt-in, single-new-alert dedupe, and visible fallback implemented. | Implemented; physical playback pending |
+| Basket assignment is optional | UI no longer preselects a basket; backend accepts omission and rejects invalid/unavailable supplied baskets. | Verified automated; browser pending |
+
+### Final client-revision browser evidence — Dec 3, 2026
+
+| Requirement | Current local evidence | Status |
+| --- | --- | --- |
+| Financial CSV separates the six confirmed values | Authenticated Admin downloaded the revised Full Summary CSV; its CASH SUMMARY and section rows reconcile to the Admin screen and read-only `ssk_laundry_final_validation` query (sales/cash/retrieval/outstanding/expenses/net = 485/485/70/0/11/474). | Implemented and verified locally |
+| Retrieval cash is not double counted | The download labels retrieval cash as already included; the source/query and CSV agree that ₱70 is a subset of ₱485 cash, with no duplicate sale. | Implemented and verified locally |
+| Basket assignment is optional in Staff UI | Authenticated on-duty Staff New transaction screen visibly shows optional basket label, blank field, and Choose basket action; focused automated coverage remains passing. | Implemented and verified locally |
+| Audible maintenance warning | Authenticated Staff ordinary interaction resumed the Web Audio context, displayed Sound enabled/Test alert sound, and reported no console error; visual fallback was visible. Physical speaker output and actual-device/mobile confirmation remain manual. | Implemented; partial browser verification |
+
+| Audible maintenance warning — final device/browser evidence | Laptop and phone test playback heard by tester. Actual Cleaning Due browser path reached enabled state without console errors, visual fallback persisted, unchanged signature avoided duplicate notice, and recorded cleaning cleared the alert/reset only that machine. | Implemented and verified locally; platform limitations documented |

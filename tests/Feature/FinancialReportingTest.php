@@ -57,3 +57,35 @@ it('separates order-date sales from cash collected on a later release date', fun
         ->and((float) $metrics['paid_expenses'])->toBe(20.0)
         ->and((float) $metrics['cash_less_expenses'])->toBe(50.0);
 });
+
+it('calculates outstanding drop-off balances at the report cutoff before a later collection', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $customer = Customer::create(['name' => 'Cutoff Customer', 'contact_number' => '09000000005']);
+    $saleDate = now()->subDays(2)->startOfDay();
+    $collectionDate = now()->subDay()->startOfDay();
+
+    $order = LaundryTransaction::create([
+        'customer_id' => $customer->id,
+        'transaction_type' => 'drop_off',
+        'status' => 'claimed',
+        'payment_status' => 'paid',
+        'subtotal' => 80,
+        'total_amount' => 80,
+    ]);
+    DB::table('laundry_transactions')->where('id', $order->id)->update(['created_at' => $saleDate, 'updated_at' => $collectionDate]);
+    FinanceTransaction::create([
+        'type' => 'income',
+        'description' => "Laundry order #{$order->id} (paid on release)",
+        'amount' => 80,
+        'laundry_transaction_id' => $order->id,
+        'transaction_date' => $collectionDate->toDateString(),
+    ]);
+
+    $response = $this->actingAs($admin)->getJson('/ajax/admin/bootstrap?from='.$saleDate->toDateString().'&to='.$saleDate->toDateString())
+        ->assertOk();
+
+    expect((float) $response->json('metrics.total_sales'))->toBe(80.0)
+        ->and((float) $response->json('metrics.cash_received'))->toBe(0.0)
+        ->and((float) $response->json('metrics.outstanding_payments'))->toBe(80.0)
+        ->and((float) $response->json('outstanding_payments.0.outstanding_amount'))->toBe(80.0);
+});

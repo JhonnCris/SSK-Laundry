@@ -39,10 +39,10 @@
 
 <div data-workflow="drop_off">
 <div class="wide-field">
-    <span id="basket-tag-label">Basket Tag <small>For drop-off</small></span>
+    <span id="basket-tag-label">Basket Tag <small>Optional for drop-off</small></span>
     <div class="tag-field">
-        <input data-basket-tag value="" placeholder="Select basket" aria-labelledby="basket-tag-label" readonly>
-        <button type="button" data-reassign-basket>Reassign</button>
+        <input data-basket-tag value="" placeholder="No basket selected" aria-labelledby="basket-tag-label" readonly>
+        <button type="button" data-reassign-basket>Choose basket</button>
     </div>
     <div class="basket-picker" data-basket-picker hidden>
         <p class="basket-picker-title">Available baskets</p>

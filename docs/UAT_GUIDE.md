@@ -93,3 +93,26 @@ Browser automation confirmed the control, warning state, visual fallback, and ab
 - Before a future hosted schema change, verify TiDB Cloud’s current Backup page and retain a recoverable snapshot. On the zero-cost Starter plan, automatic snapshot retention is limited; restoration creates a separate instance and is an administrator-controlled recovery operation.
 - Do not run `SeptemberWorkbookCatalogSeeder` against the hosted UAT database without a separate catalog decision. It is optional and is never invoked by normal migrations.
 - Hosted application smoke testing remains pending until the finalized release commit is deployed. Use existing UAT accounts and synthetic UAT data only; do not alter existing account credentials.
+
+## Hosted UAT status — Dec 3, 2026
+
+- The finalized UAT revision is deployed at `https://ssk-laundry-uat.onrender.com` from commit `75d3675`. The service is HTTPS-enabled and has passed public health plus Admin/Staff smoke checks.
+- For controlled client UAT, use the existing separately shared Owner/Admin and Staff UAT accounts only. Start with Staff clock-in, use synthetic records only, and report an issue with the date/time, role, screen, expected result, and actual result. Do not change account credentials or hosted environment settings.
+- On free Render, allow for a cold-start delay after inactivity. TiDB Cloud Starter’s automatic recovery snapshot has limited retention; verify current backup status before any future hosted schema operation.
+- Client decisions still needed before acceptance: the definitive CSV layout/column mapping, basket-assignment policy, confirmation of audible maintenance behavior in the target browser, and formal business acceptance.
+
+## Final client-revision manual checks — Dec 3, 2026
+
+- CSV functional export was verified locally. The remaining CSV decision is only the client’s definitive column/layout preference beyond a flat grouped CSV.
+- Basket assignment is confirmed optional: leave Basket Tag blank for a valid drop-off or choose an available physical basket when one is used.
+- To confirm physical audio: while logged in as Staff, open **Machine cleaning**, press **Enable sound**, then **Test alert sound**. Confirm one short sound is heard with device volume on. Create or observe one newly eligible warning, refresh once, and confirm the visual alert persists without repeated sound. Repeat on the intended phone; mobile viewport emulation does not replace this physical-device check.
+
+### Confirmed local device result
+
+- The UAT tester heard the maintenance test sound on both laptop and phone. In normal use, sound remains best-effort: the visual Cleaning Due warning is authoritative when a browser is muted, backgrounded, locked, or suspends audio.
+
+## Latest local client-revision checks
+
+- **Basket is optional:** for a drop-off order, leave **Basket Tag** blank to continue without a basket; use **Choose basket** only when a physical basket is assigned. A selected basket must be available.
+- **Sound:** open **Machine cleaning**, tap **Enable sound** once, and confirm the status changes to enabled. Trigger a new one-use-left or Cleaning Due condition, then verify one short alert and the persistent visual warning. If the browser blocks audio, the visual warning remains the required fallback; test physical sound separately on each intended laptop/phone.
+- **Full Summary CSV:** Admin selects the report date range and exports Full Summary CSV. Confirm its CASH SUMMARY includes Total Sales, Total Cash Received, Payments Received Upon Retrieval (already part of total cash), Outstanding Unpaid Drop-Off, Paid Expenses, and Cash Received Less Paid Expenses. The layout follows the workbook's familiar grouped ledger convention, but a flat CSV cannot reproduce its multiple worksheets, merged cells, or formulas.

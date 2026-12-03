@@ -264,6 +264,7 @@ export const FILIPINO = {
         'Drop Off': 'Drop Off',
         'Self Service': 'Self Service',
         'Basket Tag': 'Tag ng Basket',
+        'Optional for drop-off': 'Opsyonal para sa drop-off',
         'For drop-off': 'Para sa drop-off',
         'Reassign': 'Palitan',
         'Available baskets': 'Mga available na basket',
@@ -318,6 +319,8 @@ export const FILIPINO = {
         'Notes': 'Mga tala',
         'Special requests, stains, or payment note...': 'Espesyal na hiling, mantsa, o tala sa bayad...',
         'Select basket': 'Pumili ng basket',
+        'No basket selected': 'Walang napiling basket',
+        'Choose basket': 'Pumili ng basket',
 
         // History and modals
         'Laundry history': 'Kasaysayan ng labada',

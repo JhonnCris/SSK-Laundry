@@ -299,3 +299,46 @@ it('shows which customer holds a basket and refuses to hand it out twice', funct
 
     $this->actingAs($staff)->postJson('/ajax/staff/transactions', $laundry())->assertStatus(422);
 });
+
+it('allows a drop-off laundry order without a basket', function () {
+    $itemId = snackItem(5);
+    $service = Service::query()->create(['name' => 'Optional basket wash', 'base_price' => 30, 'is_active' => true]);
+    $payload = purchasePayload($itemId, 1, [
+        'service_id' => $service->id,
+        'service_amount' => 30,
+        'total_amount' => 40,
+        'cash_tendered' => 50,
+    ]);
+
+    $transactionId = $this->actingAs(staffUser())
+        ->postJson('/ajax/staff/transactions', $payload)
+        ->assertOk()
+        ->json('transaction.id');
+
+    expect(LaundryTransaction::query()->findOrFail($transactionId)->basket_tag_id)->toBeNull();
+});
+
+it('rejects invalid or unavailable optional basket selections', function () {
+    $itemId = snackItem(5);
+    $service = Service::query()->create(['name' => 'Optional basket validation', 'base_price' => 30, 'is_active' => true]);
+    $payload = purchasePayload($itemId, 1, [
+        'service_id' => $service->id,
+        'service_amount' => 30,
+        'total_amount' => 40,
+        'cash_tendered' => 50,
+        'basket_code' => '#missing',
+    ]);
+    $staff = staffUser();
+
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('basket_code');
+
+    DB::table('basket_tags')->insert(['code' => '#busy', 'status' => 'in_use', 'created_at' => now(), 'updated_at' => now()]);
+    $payload['basket_code'] = '#busy';
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('basket_code');
+
+    expect(LaundryTransaction::count())->toBe(0);
+});

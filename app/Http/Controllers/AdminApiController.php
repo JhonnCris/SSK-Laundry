@@ -75,13 +75,28 @@ class AdminApiController extends Controller
             ->whereDate('transaction_date', '<=', $toDate->toDateString())
             ->sum('amount');
 
+        // Outstanding balances are calculated at the selected reporting cutoff, rather
+        // than from today's payment_status. A later retrieval payment must not rewrite
+        // what was unpaid at the end of an earlier report period.
+        $paymentsThroughCutoff = FinanceTransaction::query()
+            ->selectRaw('laundry_transaction_id, SUM(amount) as paid_amount')
+            ->where('type', 'income')
+            ->whereNotNull('laundry_transaction_id')
+            ->whereDate('transaction_date', '<=', $toDate->toDateString())
+            ->groupBy('laundry_transaction_id');
+
         $outstandingPayments = LaundryTransaction::query()
             ->with(['customer:id,name,contact_number', 'service:id,name'])
-            ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'unpaid')
-            ->orderBy('created_at')
-            ->get(['id', 'customer_id', 'service_id', 'status', 'payment_status', 'total_amount', 'created_at']);
-        $outstandingTotal = (float) $outstandingPayments->sum('total_amount');
+            ->leftJoinSub($paymentsThroughCutoff, 'payments_through_cutoff', fn ($join) => $join->on('laundry_transactions.id', '=', 'payments_through_cutoff.laundry_transaction_id'))
+            ->where('laundry_transactions.status', '!=', 'cancelled')
+            ->where('laundry_transactions.transaction_type', 'drop_off')
+            ->where('laundry_transactions.created_at', '<=', $toDate)
+            ->select('laundry_transactions.*')
+            ->selectRaw('CASE WHEN laundry_transactions.total_amount - COALESCE(payments_through_cutoff.paid_amount, 0) > 0 THEN laundry_transactions.total_amount - COALESCE(payments_through_cutoff.paid_amount, 0) ELSE 0 END as outstanding_amount')
+            ->whereRaw('laundry_transactions.total_amount - COALESCE(payments_through_cutoff.paid_amount, 0) > 0')
+            ->orderBy('laundry_transactions.created_at')
+            ->get();
+        $outstandingTotal = (float) $outstandingPayments->sum('outstanding_amount');
 
         $activeQuery = LaundryTransaction::query()
             ->whereIn('status', ['pending', 'processing', 'ready_for_pickup']);
@@ -591,7 +606,7 @@ class AdminApiController extends Controller
         $to = Carbon::parse($data['to'])->endOfDay();
 
         $orders = LaundryTransaction::query()
-            ->with(['customer:id,name', 'basketTag:id,code', 'service:id,name'])
+            ->with(['customer:id,name', 'basketTag:id,code', 'service:id,name', 'inventoryItems:id,name,unit'])
             ->where('status', '!=', 'cancelled')
             ->whereBetween('created_at', [$from, $to])
             ->orderBy('created_at')->get();

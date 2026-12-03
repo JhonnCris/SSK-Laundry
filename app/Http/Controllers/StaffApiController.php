@@ -290,20 +290,23 @@ class StaffApiController extends Controller
                 $basketId = null;
                 if (! $purchaseOnly && ! empty($data['basket_code']) && $data['transaction_type'] === 'drop_off') {
                     $basket = BasketTag::query()->where('code', $data['basket_code'])->first();
-                    if ($basket) {
-                        $holder = LaundryTransaction::query()
-                            ->with('customer:id,name')
-                            ->where('basket_tag_id', $basket->id)
-                            ->whereIn('status', ['pending', 'processing', 'ready_for_pickup'])
-                            ->first();
-                        if ($holder) {
-                            throw ValidationException::withMessages([
-                                'basket_code' => "Basket {$basket->code} is already in use by ".($holder->customer?->name ?? 'another customer').'. Pick another basket.',
-                            ]);
-                        }
-                        $basket->update(['status' => 'in_use']);
-                        $basketId = $basket->id;
+                    if (! $basket) {
+                        throw ValidationException::withMessages([
+                            'basket_code' => 'That basket is no longer available. Choose another basket or continue without one.',
+                        ]);
                     }
+                    $holder = LaundryTransaction::query()
+                        ->with('customer:id,name')
+                        ->where('basket_tag_id', $basket->id)
+                        ->whereIn('status', ['pending', 'processing', 'ready_for_pickup'])
+                        ->first();
+                    if ($holder || $basket->status !== 'available') {
+                        throw ValidationException::withMessages([
+                            'basket_code' => "Basket {$basket->code} is already in use by ".($holder->customer?->name ?? 'another customer').'. Pick another basket or continue without one.',
+                        ]);
+                    }
+                    $basket->update(['status' => 'in_use']);
+                    $basketId = $basket->id;
                 }
 
                 $usages = [];

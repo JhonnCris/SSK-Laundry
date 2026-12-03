@@ -319,13 +319,6 @@ export function loadStaffBootstrap(app, updateFn) {
             );
             setBadge('archived', (data.archive_records || []).length);
 
-            // Default basket: first available, not a hardcoded tag
-            const basketInput = app.querySelector('[data-basket-tag]');
-            if (basketInput && !basketInput.value) {
-                const first = (data.available_baskets || [])[0];
-                if (first) basketInput.value = first.code;
-            }
-
             // Garment types from DB if grid supports rebuild
             const gGrid = app.querySelector('[data-garment-grid]');
             if (gGrid && (data.garment_types || []).length) {

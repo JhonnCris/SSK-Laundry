@@ -259,9 +259,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         renderMachinePicker();
         const basketTag = app.querySelector('[data-basket-tag]');
         if (basketTag) {
-            const used = basketTag.value;
-            const next = (app._bootstrap?.available_baskets || []).find((b) => b.code !== used);
-            basketTag.value = next ? next.code : '';
+            basketTag.value = '';
         }
         app._pendingBasket = null;
         update();
@@ -605,6 +603,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             e.preventDefault();
             const picker = app.querySelector('[data-basket-picker]');
             if (picker) picker.hidden = true;
+            app._pendingBasket = null;
             return true;
         }
         const basketOpt = t.closest('[data-basket-option]');

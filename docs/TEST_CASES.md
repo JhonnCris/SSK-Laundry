@@ -181,4 +181,29 @@ Record the command exit code and test summary alongside manual execution results
 | Forward migrations | Passed | The two pending Dec 2 migrations completed; 25 migration rows now recorded. |
 | Hosted record preservation | Passed | User, role, transaction, finance, inventory-item, machine, and reviewed catalog counts matched before/after migration. |
 | Hosted application smoke test | Pending | Requires deployment of the finalized release commit and non-destructive post-deployment verification. |
+
+## Hosted deployment smoke record — Dec 3, 2026
+
+| Case | Result | Evidence |
+| --- | --- | --- |
+| DEPLOY-01: Render deployment of final UAT commit | Pass | Auto-deploy of `75d3675` succeeded; source revision matches branch head. |
+| DEPLOY-02: HTTPS health and initialization | Pass | Render `/up` health checks returned 200 after Apache/PHP 8.2 startup; branded login renders without debug output. |
+| DEPLOY-03: Admin UAT smoke | Pass | Dashboard, financial summary, machine maintenance, and CSV download were available under Admin session. |
+| DEPLOY-04: Staff authorization smoke | Pass | Attendance-gated Staff controls rendered; direct Admin route redirected to Staff dashboard. |
+| DEPLOY-05: Hosted CSV functional check | Pass / client format pending | 41-line Full Summary CSV downloaded with date range, period sales 330, and period expenses 664. Separate cash/release columns are not in this current format. |
 - Full post-policy sequential suite: **28 files, 139 tests, 581 assertions, all exit code 0**. Evidence root: `storage/logs/per-file-regression-catalog-policy-2026-12-03/`.
+
+## Final client-revision automated regression — Dec 3, 2026
+
+- `FinancialReportingTest.php` + `SecurityHardeningTest.php`: **21 passed / 88 assertions**, including selected-report cutoff balance, later retrieval cash separation, basket-free drop-off, and invalid/unavailable basket rejection.
+- Fresh complete per-file MariaDB suite: **28 files / 142 tests / 595 assertions**, all exit 0. Evidence: `storage/logs/per-file-regression-final-client-revisions-elevated-2026-12-03/summary.tsv` plus per-file logs and JUnit XML. It targets only `ssk_laundry_concurrency_validation`.
+- Pending manual browser cases: authenticated Staff audio enable/test/status, triggered alert deduplication and resolution; authenticated Admin actual Full Summary CSV download/reconciliation; desktop/mobile optional-basket presentation. These are not represented as passed.
+
+## Final client-revision browser follow-up — Dec 3, 2026
+
+- **CSV-BR-01:** Pass. Authenticated Admin downloaded Full Summary CSV for 2026-11-27 through 2026-12-03. CASH SUMMARY and sections match the displayed finance cards and read-only isolated-UAT totals: 485 sales, 485 cash, 70 release collection (subset), 0 outstanding, 11 expenses, 474 cash less expenses.
+- **BASKET-BR-01:** Pass. Authenticated on-duty Staff saw an empty optional basket field and Choose basket action in New transaction; no basket was auto-selected.
+- **AUDIO-BR-01:** Partial pass. Normal Staff interaction enabled/resumed Web Audio and Test alert sound completed without console error; visual Cleaning Due fallback remained. Human-confirmed physical sound, fresh-warning deduplication/resolution, and actual-phone output remain pending.
+
+- **AUDIO-BR-02:** Pass. A real Cleaning Due synthetic machine invoked the automatic alert path with saved opt-in; the browser showed enabled state and no console errors. Re-navigation did not display a duplicate notice. Staff-recorded cleaning reset the one affected machine to 12 remaining uses, preserved lifetime uses, and cleared the visual attention state. Tester confirmed audible playback on laptop and phone.
+- **BASKET-LIFE-01:** Pass by consolidated evidence. Basket-free drop-off creation, unpaid lifecycle/payment on release, optional browser input presentation, assigned-basket holder/release behavior, and invalid/unavailable rejection are covered by the current final suite/browser check.
