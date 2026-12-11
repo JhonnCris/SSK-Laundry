@@ -9,6 +9,7 @@ use App\Models\LaundryTransaction;
 use App\Models\Machine;
 use App\Models\MachineRate;
 use App\Models\Service;
+use App\Models\TransactionItem;
 use App\Models\TransactionMachine;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -98,6 +99,49 @@ function selfServicePayload(array $fixture, array $overrides = []): array
     ], $overrides);
 }
 
+it('rejects non-sellable items without sale, stock or income effects and keeps them in operational inventory', function (string $categoryName) {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $category = InventoryCategory::firstOrCreate(['name' => $categoryName]);
+    $fixture['item']->update(['inventory_category_id' => $category->id, 'is_sellable' => false]);
+    $before = [LaundryTransaction::count(), FinanceTransaction::count(), DB::table('inventory_adjustments')->count()];
+
+    $bootstrap = $this->actingAs($staff)->getJson('/ajax/staff/bootstrap')->assertOk();
+    expect(collect($bootstrap->json('inventory'))->pluck('id')->all())->toContain($fixture['item']->id)
+        ->and(collect($bootstrap->json('snacks'))->pluck('id')->all())->not->toContain($fixture['item']->id);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', selfServicePayload($fixture))->assertStatus(422);
+    expect([LaundryTransaction::count(), FinanceTransaction::count(), DB::table('inventory_adjustments')->count()])->toBe($before)
+        ->and($fixture['item']->fresh()->quantity_on_hand)->toBe(10);
+
+    $payload = selfServicePayload($fixture, ['items' => [], 'detergent_item_id' => $fixture['item']->id, 'detergent_quantity' => 2]);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertStatus(422);
+    expect([LaundryTransaction::count(), FinanceTransaction::count(), DB::table('inventory_adjustments')->count()])->toBe($before)
+        ->and($fixture['item']->fresh()->quantity_on_hand)->toBe(10);
+
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', selfServicePayload($fixture, ['transaction_type' => 'drop_off']))->assertStatus(422);
+    expect([LaundryTransaction::count(), FinanceTransaction::count(), DB::table('inventory_adjustments')->count()])->toBe($before);
+
+    $fixture['item']->update(['name' => 'Customer bag', 'is_sellable' => true]);
+    $selection = $this->actingAs($staff)->getJson('/ajax/staff/bootstrap')->assertOk();
+    expect(collect($selection->json('snacks'))->pluck('id')->all())->toContain($fixture['item']->id);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', selfServicePayload($fixture))->assertOk();
+    expect($fixture['item']->fresh()->quantity_on_hand)->toBe(8)
+        ->and(FinanceTransaction::count())->toBe($before[1] + 1)
+        ->and(LaundryTransaction::count())->toBe($before[0] + 1);
+})->with(['Supply', 'Supplies']);
+
+it('replays a completed sale after the product is made non-sellable', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $payload = selfServicePayload($fixture);
+    $first = $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk();
+    $fixture['item']->update(['is_sellable' => false]);
+
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)
+        ->assertOk()->assertJsonPath('transaction.id', $first->json('transaction.id'));
+    expect($fixture['item']->fresh()->quantity_on_hand)->toBe(8);
+});
+
 it('persists operation metadata on initial submission and returns the original transaction on identical replay without duplicating side effects', function () {
     $staff = idempotencyStaff();
     $fixture = idempotencyFixture();
@@ -127,7 +171,7 @@ it('persists operation metadata on initial submission and returns the original t
         ->and(FinanceTransaction::count())->toBe(1)
         ->and(TransactionMachine::count())->toBe(1)
         ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(8)
-        ->and(\App\Models\TransactionItem::count())->toBe(1)
+        ->and(TransactionItem::count())->toBe(1)
         ->and((int) $fixture['washer']->fresh()->lifetime_usage_count)->toBe(1)
         ->and(AuditLog::where('action', 'order.created')->count())->toBe(1);
 });

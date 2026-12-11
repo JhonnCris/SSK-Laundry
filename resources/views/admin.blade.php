@@ -316,7 +316,7 @@
             <button class="action-btn-primary" type="button" data-open-procurement title="Record goods received from an invoice">Record receipt →</button>
         </div>
         <div class="metric-grid">
-            <article class="metric-kpi" role="button" tabindex="0" data-metric-jump="[data-admin-restock-rows]" title="Show receipt records"><span>Receipts logged</span><strong data-admin-restock-count>0</strong><small data-admin-restock-sub>0 not yet in inventory</small></article>
+            <article class="metric-kpi" role="button" tabindex="0" data-metric-jump="[data-admin-restock-rows]" title="Show received product lines"><span>Received product lines</span><strong data-admin-restock-count>0</strong><small data-admin-restock-sub>0 not yet in inventory</small></article>
             <article class="metric-kpi" role="button" tabindex="0" data-metric-jump="[data-admin-restock-rows]" title="Show receipts included in invoice spend"><span>Invoice spend</span><strong data-admin-month-spend>₱0</strong><small>Receipt costs in range</small></article>
             <article class="metric-kpi" role="button" tabindex="0" data-metric-jump="[data-admin-restock-rows]" title="Show the latest receipt"><span>Last receipt</span><strong data-admin-last-restock>—</strong><small data-admin-last-restock-sub>No records yet</small></article>
         </div>
@@ -403,7 +403,7 @@
             </div>
             <button class="action-btn-primary" type="button" data-open-add-machine>Add machine →</button>
         </div>
-        <div class="metric-grid">
+        <div class="metric-grid machine-summary-kpis">
             <article class="metric-kpi" role="button" tabindex="0" data-mach-kpi="all" title="Show all machines"><span>Total machines</span><strong data-mach-total>0</strong><small data-mach-types>Washers and dryers</small></article>
             <article class="metric-kpi" role="button" tabindex="0" data-mach-kpi="attention" title="Show machines needing attention"><span>Need attention</span><strong data-mach-attention>0</strong><small>Maintenance / out of service</small></article>
         </div>
@@ -800,6 +800,10 @@
         <label class="modal-field">Selling price per item (AMOUNT, ₱)<input type="number" data-new-item-price min="0" step="0.01" value="0"></label>
         <label class="modal-field">Starting quantity<input type="number" data-new-item-qty min="0" value="0"></label>
         <label class="modal-field">Low-stock threshold<input type="number" data-new-item-threshold min="0" value="5"></label>
+        <label class="modal-field">Available for customer sales
+            <select data-new-item-sellable required><option value="">Choose an option</option><option value="1">Yes</option><option value="0">No</option></select>
+            <small>Enable this for products customers can purchase. Disable it for supplies used internally by the laundry shop.</small>
+        </label>
         <p class="modal-error" data-add-item-error hidden></p>
         <div class="modal-actions">
             <button type="button" class="text-button" data-close-add-item>Cancel</button>
@@ -833,6 +837,10 @@
         <label class="modal-field">Selling price per item (AMOUNT, ₱)<input type="number" data-edit-item-price min="0" step="0.01"></label>
         <label class="modal-field">Quantity on hand<input type="number" data-edit-item-qty min="0" step="1"></label>
         <label class="modal-field">Low-stock threshold<input type="number" data-edit-item-threshold min="0" step="1"></label>
+        <label class="modal-field">Available for customer sales
+            <select data-edit-item-sellable required><option value="1">Yes</option><option value="0">No</option></select>
+            <small>Enable this for products customers can purchase. Disable it for supplies used internally by the laundry shop.</small>
+        </label>
         <p class="modal-error" data-edit-item-error hidden></p>
         <div class="modal-actions">
             <button type="button" class="text-button" data-close-edit-item>Cancel</button>
@@ -889,7 +897,7 @@
         </div>
         <details class="po-optional-details">
             <summary>
-                <span>Invoice and supplier details</span>
+                <span>Purchase cost, invoice and supplier details</span>
                 <span style="display:inline-flex;align-items:center;gap:6px;"><small>Optional</small><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>
             </summary>
             <div class="po-details-grid">

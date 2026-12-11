@@ -19,6 +19,7 @@ use App\Models\Staff;
 use App\Models\StaffAttendance;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -213,7 +214,8 @@ class AdminApiController extends Controller
             ->count();
 
         $receiptsInRange = InventoryRestock::query()
-            ->whereBetween('restocked_at', [$fromDate->toDateString(), $toDate->toDateString()]);
+            ->whereDate('restocked_at', '>=', $fromDate->toDateString())
+            ->whereDate('restocked_at', '<=', $toDate->toDateString());
         $receiptsCount = (clone $receiptsInRange)->count();
         $receiptsSpend = (float) (clone $receiptsInRange)->sum('cost');
 
@@ -514,6 +516,7 @@ class AdminApiController extends Controller
             'unit_price' => ['required', 'numeric', 'min:0'],
             'quantity_on_hand' => ['required', 'integer', 'min:0'],
             'low_stock_threshold' => ['required', 'integer', 'min:0'],
+            'is_sellable' => ['required', 'boolean'],
         ]);
 
         $item = InventoryItem::query()->create($data);
@@ -521,7 +524,7 @@ class AdminApiController extends Controller
             $item->logMovement($item->quantity_on_hand, 'Opening stock', $this->staffId());
         }
 
-        $this->audit('inventory.item_created', ['item_id' => $item->id, 'name' => $item->name, 'unit_price' => (float) $item->unit_price]);
+        $this->audit('inventory.item_created', ['item_id' => $item->id, 'name' => $item->name, 'unit_price' => (float) $item->unit_price, 'is_sellable' => $item->is_sellable]);
 
         return response()->json(['item' => $item->load('category')], 201);
     }
@@ -536,10 +539,12 @@ class AdminApiController extends Controller
             'unit_price' => ['required', 'numeric', 'min:0'],
             'quantity_on_hand' => ['required', 'integer', 'min:0'],
             'low_stock_threshold' => ['required', 'integer', 'min:0'],
+            'is_sellable' => ['sometimes', 'boolean'],
         ]);
 
-        DB::transaction(function () use ($item, $data) {
+        [$previousEligibility, $currentEligibility] = DB::transaction(function () use ($item, $data) {
             $item = InventoryItem::query()->lockForUpdate()->findOrFail($item->id);
+            $previousEligibility = $item->is_sellable;
             $change = (int) $data['quantity_on_hand'] - (int) $item->quantity_on_hand;
             $item->update($data);
             if ($change !== 0) {
@@ -549,9 +554,11 @@ class AdminApiController extends Controller
                     'reason' => 'Edited by admin',
                 ]);
             }
+
+            return [$previousEligibility, $item->is_sellable];
         });
 
-        $this->audit('inventory.item_updated', ['item_id' => $item->id, 'name' => $data['name'], 'unit_price' => (float) $data['unit_price']]);
+        $this->audit('inventory.item_updated', ['item_id' => $item->id, 'name' => $data['name'], 'unit_price' => (float) $data['unit_price'], 'previous_is_sellable' => $previousEligibility, 'is_sellable' => $currentEligibility]);
 
         return response()->json(['item' => $item->fresh('category')]);
     }
@@ -815,7 +822,7 @@ class AdminApiController extends Controller
 
                 return $payload;
             });
-        } catch (\Illuminate\Database\QueryException $exception) {
+        } catch (QueryException $exception) {
             $message = $exception->getMessage();
             if (in_array((string) $exception->getCode(), ['23000', '23505'], true)
                 && str_contains($exception->getSql(), 'receiving_operations')

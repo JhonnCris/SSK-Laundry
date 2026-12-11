@@ -12,7 +12,7 @@
         'resources/js/app.js'
     ])
 
-    @fluxAppearance
+    @fluxAppearance(['nonce' => \Illuminate\Support\Facades\Vite::cspNonce()])
 </head>
 
 <body class="auth-body">

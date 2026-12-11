@@ -19,11 +19,12 @@ class InventoryItem extends Model
         'quantity_on_hand',
         'low_stock_threshold',
         'status',
+        'is_sellable',
     ];
 
     protected function casts(): array
     {
-        return ['unit_price' => 'decimal:2'];
+        return ['unit_price' => 'decimal:2', 'is_sellable' => 'boolean'];
     }
 
     public function category(): BelongsTo

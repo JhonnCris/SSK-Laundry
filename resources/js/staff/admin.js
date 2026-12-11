@@ -1341,20 +1341,29 @@ function buildExpensesReport(app, data) {
 
 /** PDF without a library: render the report in a hidden frame and open the print dialog (Save as PDF). */
 function printReportPdf(title, name, rows) {
+    const displayValue = (value) => {
+        const text = String(value ?? '');
+        const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/);
+        return iso ? `${iso[2]}/${iso[3]}/${iso[1]}${iso[4] ? ` ${iso[4]}:${iso[5]}` : ''}` : text;
+    };
     const body = rows
         .map((r, i) => {
             if (!r.length) return '<tr class="gap"><td colspan="9"></td></tr>';
-            const cells = r.map((c) => `<td>${esc(c ?? '')}</td>`).join('');
+            const cells = r.map((c) => `<td>${esc(displayValue(c))}</td>`).join('');
             const cls = r.isHeader ? 'head' : i < 4 && r.length === 2 ? 'meta' : '';
-            return `<tr class="${cls}">${cells}</tr>`;
+            const keepNext = i + 1 < rows.length && /subtotal$/i.test(String(rows[i + 1][0] || ''));
+            return `<tr class="${cls}${keepNext ? ' keep-next' : ''}">${cells}</tr>`;
         })
         .join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(name)}</title><style>
-        @page { size: A4; margin: 14mm; }
-        body { font: 12px/1.4 Arial, sans-serif; color: #143529; }
+        @page { size: A4 landscape; margin: 12mm; }
+        body { font: 10px/1.4 Arial, sans-serif; color: #143529; }
         h1 { font-size: 20px; margin: 0 0 4px; } .brand { color: #6b7d74; margin-bottom: 14px; }
         table { width: 100%; border-collapse: collapse; }
-        td { padding: 4px 6px; border-bottom: 1px solid #e3e8e4; vertical-align: top; }
+        td { padding: 4px 6px; border-bottom: 1px solid #e3e8e4; vertical-align: top; overflow-wrap: break-word; }
+        tr { break-inside: avoid; page-break-inside: avoid; }
+        tr.keep-next { break-after: avoid; page-break-after: avoid; }
+        tr.head { break-after: avoid; page-break-after: avoid; }
         tr.head td { background: #e8f1ec; font-weight: 700; border-top: 1px solid #b9cfc4; }
         tr.meta td:first-child { font-weight: 700; width: 120px; }
         tr.gap td { border: 0; padding: 6px; }
@@ -1986,6 +1995,7 @@ export function handleAdminClick(t, e, ctx) {
         setVal('[data-edit-item-price]', item.unit_price);
         setVal('[data-edit-item-qty]', item.quantity_on_hand);
         setVal('[data-edit-item-threshold]', item.low_stock_threshold);
+        setVal('[data-edit-item-sellable]', item.is_sellable ? '1' : '0');
         const editErr = document.querySelector('[data-edit-item-error]');
         if (editErr) editErr.hidden = true;
         showModal('[data-edit-item-modal]');
@@ -2007,6 +2017,7 @@ export function handleAdminClick(t, e, ctx) {
             unit_price: Number(val('[data-edit-item-price]')),
             quantity_on_hand: Number(val('[data-edit-item-qty]')),
             low_stock_threshold: Number(val('[data-edit-item-threshold]')),
+            is_sellable: val('[data-edit-item-sellable]') === '1',
         };
         const editErr = document.querySelector('[data-edit-item-error]');
         const showErr = (msg) => {
@@ -2035,6 +2046,8 @@ export function handleAdminClick(t, e, ctx) {
 
     if (t.closest('[data-open-add-item]')) {
         e.preventDefault();
+        const sellable = document.querySelector('[data-new-item-sellable]');
+        if (sellable) sellable.value = '';
         const err = document.querySelector('[data-add-item-error]');
         if (err) err.hidden = true;
         showModal('[data-add-item-modal]');
@@ -2053,11 +2066,12 @@ export function handleAdminClick(t, e, ctx) {
         const price = Number(document.querySelector('[data-new-item-price]')?.value || 0);
         const qty = Number(document.querySelector('[data-new-item-qty]')?.value || 0);
         const thr = Number(document.querySelector('[data-new-item-threshold]')?.value || 0);
+        const sellable = document.querySelector('[data-new-item-sellable]')?.value ?? '';
         const err = document.querySelector('[data-add-item-error]');
-        if (!name || !categoryId) {
+        if (!name || !categoryId || sellable === '') {
             if (err) {
                 err.hidden = false;
-                err.textContent = 'Name and category are required.';
+                err.textContent = 'Name, category and customer sales availability are required.';
             }
             return true;
         }
@@ -2070,6 +2084,7 @@ export function handleAdminClick(t, e, ctx) {
                 unit_price: price,
                 quantity_on_hand: qty,
                 low_stock_threshold: thr,
+                is_sellable: sellable === '1',
             }),
         })
             .then(() => {

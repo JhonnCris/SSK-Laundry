@@ -1807,12 +1807,20 @@ input[type="date"].date-input,
     outline: 3px solid color-mix(in srgb, var(--staff-primary, #1a4d3e) 45%, white);
     outline-offset: 2px;
 }
-.metric-grid.summary-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.metric-grid.summary-kpis { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.summary-kpis > .kpi-card { grid-column: span 3; padding: 12px 14px; }
+.summary-kpis > .kpi-card:nth-child(n+5) { grid-column: span 4; }
+.metric-grid.machine-summary-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.chart-bars:has(> .chart-empty:only-child) { min-height: 0; align-items: center; padding: 8px; }
 @media (max-width: 1100px) {
     .metric-grid.summary-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .summary-kpis > .kpi-card, .summary-kpis > .kpi-card:nth-child(n+5) { grid-column: auto; }
 }
 @media (max-width: 800px) {
     .metric-grid.summary-kpis { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+    .metric-grid.machine-summary-kpis { grid-template-columns: 1fr; }
 }
 
 /* Attendance intro buttons group */
@@ -3040,8 +3048,8 @@ button.outline-action:hover,
 
 /* Simplified logbook layout for older, less tech-savvy staff */
 .transaction-layout.logbook-layout {
-    grid-template-columns: 1fr;
-    max-width: 780px;
+    grid-template-columns: minmax(0, 1fr);
+    max-width: none;
     gap: 16px;
 }
 .transaction-layout.logbook-layout .transaction-summary {
@@ -3080,6 +3088,29 @@ button.outline-action:hover,
     background: transparent;
     border: 0;
     padding: 0;
+    width: 100%;
+}
+.transaction-layout.logbook-layout .customer-context { width: 100%; }
+.transaction-layout.logbook-layout .customer-context-empty .field,
+.transaction-layout.logbook-layout [data-workflow="self_service"] > .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+}
+.transaction-layout.logbook-layout .customer-context-empty .field-label { min-height: 0; }
+.transaction-layout.logbook-layout .add-on-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); column-gap: 16px; }
+.transaction-layout.logbook-layout .add-on { gap: 12px; min-width: 0; }
+.transaction-layout.logbook-layout .quantity-control { flex-shrink: 0; gap: 10px; }
+.transaction-layout.logbook-layout [data-quick-customer-name],
+.transaction-layout.logbook-layout [data-workflow="self_service"] [data-service-price] {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--staff-input-border, #aabbb2);
+    border-radius: 9px;
+    background: var(--staff-input-bg, #fff);
+    color: var(--staff-input-text, #173b2d);
 }
 .post-save-toast {
     margin-top: 12px;

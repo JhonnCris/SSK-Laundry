@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Mail\LaundryReadyMail;
 use App\Mail\TransactionReceiptMail;
+use App\Models\AuditLog;
 use App\Models\BasketTag;
 use App\Models\BillStatement;
 use App\Models\Customer;
@@ -136,10 +137,10 @@ class StaffApiController extends Controller
                 ->get();
         }
 
-        $snacks = $activeInventory->filter(fn ($i) => in_array(optional($i->category)->name, ['Snack/Drink', 'Supply'], true)
-            && (float) $i->unit_price > 0)->values();
+        $snacks = $activeInventory->filter(fn ($i) => in_array(optional($i->category)->name, ['Snack/Drink', 'Supply', 'Supplies'], true)
+            && $i->is_sellable && (float) $i->unit_price > 0)->values();
         $detergents = $activeInventory->filter(fn ($i) => in_array(optional($i->category)->name, ['Detergent', 'Consumable'], true)
-            && (float) $i->unit_price > 0)->values();
+            && $i->is_sellable && (float) $i->unit_price > 0)->values();
 
         $customersWithStats = $customers->map(function ($c) {
             return [
@@ -302,8 +303,12 @@ class StaffApiController extends Controller
                     throw ValidationException::withMessages(['service_id' => 'Service requires administrator configuration.']);
                 }
                 $requiredTypes = [];
-                if ($service?->requires_washer) { $requiredTypes[] = 'washer'; }
-                if ($service?->requires_dryer) { $requiredTypes[] = 'dryer'; }
+                if ($service?->requires_washer) {
+                    $requiredTypes[] = 'washer';
+                }
+                if ($service?->requires_dryer) {
+                    $requiredTypes[] = 'dryer';
+                }
                 $selectedTypes = Machine::query()->whereIn('id', collect($data['machines'] ?? [])->pluck('machine_id'))->pluck('type')->all();
                 if (array_diff($requiredTypes, $selectedTypes) !== []) {
                     throw ValidationException::withMessages(['machines' => 'Select the required washer or dryer for this service.']);
@@ -394,7 +399,7 @@ class StaffApiController extends Controller
                 }
                 foreach ($data['items'] ?? [] as $line) {
                     $item = InventoryItem::query()->lockForUpdate()->findOrFail($line['inventory_item_id']);
-                    if ($item->status !== 'active') {
+                    if ($item->status !== 'active' || ! $item->is_sellable) {
                         throw ValidationException::withMessages([
                             'items' => "{$item->name} is no longer available for sale. Refresh inventory and try again.",
                         ]);
@@ -408,7 +413,7 @@ class StaffApiController extends Controller
                 }
                 if ($detergentId && $detergentQty > 0) {
                     $det = InventoryItem::query()->lockForUpdate()->findOrFail($detergentId);
-                    if ($det->status !== 'active') {
+                    if ($det->status !== 'active' || ! $det->is_sellable) {
                         throw ValidationException::withMessages([
                             'detergent_item_id' => "{$det->name} is no longer available. Refresh inventory and try again.",
                         ]);
@@ -508,7 +513,7 @@ class StaffApiController extends Controller
 
                 foreach ($data['items'] ?? [] as $line) {
                     $item = InventoryItem::query()->lockForUpdate()->findOrFail($line['inventory_item_id']);
-                    if ($item->status !== 'active') {
+                    if ($item->status !== 'active' || ! $item->is_sellable) {
                         throw ValidationException::withMessages([
                             'items' => "{$item->name} is no longer available for sale. Refresh inventory and try again.",
                         ]);
@@ -533,7 +538,7 @@ class StaffApiController extends Controller
 
                 if ($detergentId && $detergentQty > 0) {
                     $det = InventoryItem::query()->lockForUpdate()->findOrFail($detergentId);
-                    if ($det->status !== 'active') {
+                    if ($det->status !== 'active' || ! $det->is_sellable) {
                         throw ValidationException::withMessages([
                             'detergent_item_id' => "{$det->name} is no longer available. Refresh inventory and try again.",
                         ]);
@@ -567,19 +572,19 @@ class StaffApiController extends Controller
 
                 $auditWho = ['user_id' => Auth::id(), 'user_email' => Auth::user()?->email, 'ip' => request()->ip()];
                 $auditContext = ['order_id' => $txn->id, 'total' => (float) $txn->total_amount, 'type' => $txn->transaction_type];
-                \App\Models\AuditLog::query()->create([
+                AuditLog::query()->create([
                     ...$auditWho,
                     'action' => 'order.created',
                     'context' => $auditContext,
                     'created_at' => now(),
                 ]);
                 if (! app()->runningUnitTests()) {
-                    \Illuminate\Support\Facades\Log::channel('audit')->info('order.created', [...$auditWho, ...$auditContext]);
+                    Log::channel('audit')->info('order.created', [...$auditWho, ...$auditContext]);
                 }
 
                 return $txn->load(['customer', 'basketTag', 'service', 'inventoryItems', 'garmentTypes', 'machineUsages.machine:id,name,type']);
             });
-        } catch (\Illuminate\Database\QueryException $e) {
+        } catch (QueryException $e) {
             $error = strtolower($e->getMessage());
             if (in_array((string) $e->getCode(), ['23000', '23505'], true) && (str_contains($error, 'laundry_transactions_operation_id_unique') || str_contains($error, 'laundry_transactions.operation_id'))) {
                 $existing = LaundryTransaction::query()
@@ -771,6 +776,7 @@ class StaffApiController extends Controller
                     BasketTag::query()->where('id', $order->basket_tag_id)->update(['status' => 'available']);
                 }
             }
+
             return ['collected' => $collect];
         });
 
@@ -1163,8 +1169,12 @@ class StaffApiController extends Controller
             $recordedIds = $plans->filter(fn (TransactionMachine $plan): bool => (int) $plan->usage_count > 0)->pluck('machine_id')->all();
             $types = Machine::query()->whereIn('id', array_merge($requestedIds, $recordedIds))->pluck('type')->all();
             $required = [];
-            if ($order->requires_washer_snapshot) { $required[] = 'washer'; }
-            if ($order->requires_dryer_snapshot) { $required[] = 'dryer'; }
+            if ($order->requires_washer_snapshot) {
+                $required[] = 'washer';
+            }
+            if ($order->requires_dryer_snapshot) {
+                $required[] = 'dryer';
+            }
             if (array_diff($required, $types) !== []) {
                 throw ValidationException::withMessages(['machine_uses' => 'Select the required washer or dryer for this order.']);
             }
@@ -1209,8 +1219,12 @@ class StaffApiController extends Controller
             throw ValidationException::withMessages(['machine_uses' => 'This existing order requires administrator review before it can be marked Ready.']);
         }
         $requiredTypes = [];
-        if ($transaction->requires_washer_snapshot) { $requiredTypes[] = 'washer'; }
-        if ($transaction->requires_dryer_snapshot) { $requiredTypes[] = 'dryer'; }
+        if ($transaction->requires_washer_snapshot) {
+            $requiredTypes[] = 'washer';
+        }
+        if ($transaction->requires_dryer_snapshot) {
+            $requiredTypes[] = 'dryer';
+        }
         $usedMachineIds = $plans->filter(fn (TransactionMachine $plan): bool => (int) $plan->planned_usage_count > 0 || (int) $plan->usage_count > 0)->pluck('machine_id');
         $machineTypes = Machine::query()->whereIn('id', $usedMachineIds)->pluck('type')->all();
         if (array_diff($requiredTypes, $machineTypes) !== []) {

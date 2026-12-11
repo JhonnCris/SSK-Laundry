@@ -8,6 +8,18 @@ use Livewire\Volt\Volt;
 
 uses(RefreshDatabase::class);
 
+it('applies the response nonce to Flux appearance on authentication and staff pages', function () {
+    app()['env'] = 'production';
+    $staff = User::factory()->create(['role' => 'staff']);
+
+    foreach ([$this->get('/login'), $this->actingAs($staff)->get('/dashboard')] as $response) {
+        $response->assertOk();
+        preg_match("/'nonce-([^']+)'/", $response->headers->get('Content-Security-Policy'), $nonce);
+        expect($nonce)->toHaveCount(2)
+            ->and($response->getContent())->toMatch('/<script nonce="'.preg_quote($nonce[1], '/').'">\s*window\.Flux/s');
+    }
+});
+
 it('applies a nonce-based strict content security policy in production', function () {
     app()['env'] = 'production';
 

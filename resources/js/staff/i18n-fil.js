@@ -699,6 +699,7 @@ export const FILIPINO = {
         'Record what was delivered and confirm quantities against the supplier invoice. Stock is updated only when you save a receipt.': 'I-record ang dumating at kumpirmahin ang dami laban sa invoice ng supplier. Mag-a-update lang ang stock kapag nag-save ka ng resibo.',
         'Record receipt →': 'Mag-record ng resibo →',
         'Receipts logged': 'Mga naitalang resibo',
+        'Received product lines': 'Mga naitalang produkto',
         'In selected range': 'Sa napiling saklaw',
         'Invoice spend': 'Gastos sa invoice',
         'Receipt costs in range': 'Gastos ng resibo sa saklaw',

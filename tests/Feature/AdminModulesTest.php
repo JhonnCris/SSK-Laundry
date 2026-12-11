@@ -1,7 +1,9 @@
 <?php
 
+use App\Models\AuditLog;
 use App\Models\Customer;
 use App\Models\FinanceTransaction;
+use App\Models\InventoryAdjustment;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
 use App\Models\InventoryRestock;
@@ -10,6 +12,9 @@ use App\Models\Staff;
 use App\Models\StaffAttendance;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -22,6 +27,57 @@ function stockItem(int $qty = 10): InventoryItem
         'unit_price' => 20, 'quantity_on_hand' => $qty, 'low_stock_threshold' => 2,
     ]);
 }
+
+it('includes the last day of the report in received product lines and receipt costs', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $first = stockItem(0);
+    $second = InventoryItem::query()->create([
+        'inventory_category_id' => $first->inventory_category_id,
+        'name' => 'Second product', 'unit' => 'pack', 'unit_price' => 12,
+        'quantity_on_hand' => 0, 'low_stock_threshold' => 2,
+    ]);
+    $result = $this->actingAs($admin)->postJson('/ajax/admin/procurement', [
+        'operation_id' => (string) Str::uuid(),
+        'items' => [
+            ['inventory_item_id' => $first->id, 'quantity_received' => 2, 'confirmed' => true],
+            ['inventory_item_id' => $second->id, 'quantity_received' => 3, 'confirmed' => true],
+        ],
+        'restocked_at' => '2026-12-11', 'cost' => 100,
+    ])->assertCreated();
+    DB::table('inventory_restocks')
+        ->whereIn('id', [$result->json('restocks.0.id'), $result->json('restocks.1.id')])
+        ->update(['restocked_at' => '2026-12-11 23:59:59']);
+
+    $metrics = $this->actingAs($admin)->getJson('/ajax/admin/bootstrap?from=2026-12-11&to=2026-12-11')
+        ->assertOk()->json('metrics');
+
+    expect($metrics['receipts_count'])->toBe(2)
+        ->and((float) $metrics['receipts_spend'])->toBe(100.0);
+});
+
+it('requires admin sale eligibility and preserves it on rename while allowing stock receiving', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $staff = User::factory()->create(['role' => 'staff']);
+    $category = InventoryCategory::firstOrCreate(['name' => 'Supply']);
+    $data = ['name' => 'Internal fuel', 'inventory_category_id' => $category->id, 'unit' => 'tank', 'unit_price' => 100, 'quantity_on_hand' => 2, 'low_stock_threshold' => 1];
+    $this->actingAs($admin)->postJson('/ajax/admin/inventory', $data)->assertStatus(422);
+    $this->actingAs($staff)->postJson('/ajax/admin/inventory', $data + ['is_sellable' => false])->assertForbidden();
+    $id = $this->actingAs($admin)->postJson('/ajax/admin/inventory', $data + ['is_sellable' => false])->assertCreated()->json('item.id');
+    $this->actingAs($staff)->patchJson('/ajax/admin/inventory/'.$id, $data + ['is_sellable' => true])->assertForbidden();
+    $data['name'] = 'Renamed fuel';
+    $this->actingAs($admin)->patchJson('/ajax/admin/inventory/'.$id, $data)->assertOk()->assertJsonPath('item.is_sellable', false);
+    $this->actingAs($admin)->patchJson('/ajax/admin/inventory/'.$id, $data + ['is_sellable' => true])->assertOk()->assertJsonPath('item.is_sellable', true);
+    $audit = AuditLog::query()->where('action', 'inventory.item_updated')->latest('id')->firstOrFail();
+    expect($audit->context)->toMatchArray(['item_id' => $id, 'previous_is_sellable' => false, 'is_sellable' => true]);
+    $this->actingAs($admin)->patchJson('/ajax/admin/inventory/'.$id, $data + ['is_sellable' => false])->assertOk();
+    $this->actingAs($admin)->postJson('/ajax/admin/procurement', [
+        'operation_id' => (string) Str::uuid(), 'inventory_item_id' => $id,
+        'quantity_received' => 3, 'cost' => 25, 'confirmed' => true,
+    ])->assertCreated();
+    expect(InventoryItem::findOrFail($id)->quantity_on_hand)->toBe(5)
+        ->and(InventoryItem::findOrFail($id)->is_sellable)->toBeFalse();
+    $this->actingAs($admin)->getJson('/ajax/admin/bootstrap')->assertOk()->assertJsonFragment(['name' => 'Renamed fuel']);
+});
 
 it('shows database-backed staff attendance in the admin bootstrap', function () {
     $admin = User::factory()->create(['role' => 'admin']);
@@ -91,7 +147,7 @@ it('automatically updates inventory when stock receiving is saved and prevents d
     expect($item->fresh()->quantity_on_hand)->toBe(17);
 
     // Cache loss must not remove the durable replay record.
-    \Illuminate\Support\Facades\Cache::flush();
+    Cache::flush();
     // Repeating the same operation_id returns idempotent replay without doubling stock
     $this->actingAs($admin)->postJson('/ajax/admin/procurement', [
         'operation_id' => 'op-auto-stock-0001',
@@ -127,7 +183,7 @@ it('automatically updates inventory when stock receiving is saved and prevents d
 it('rolls back the entire receiving transaction when the stock movement cannot be recorded', function () {
     $admin = User::factory()->create(['role' => 'admin']);
     $item = stockItem(5);
-    \App\Models\InventoryAdjustment::creating(fn () => throw new RuntimeException('Stock movement write failed'));
+    InventoryAdjustment::creating(fn () => throw new RuntimeException('Stock movement write failed'));
     try {
         $this->actingAs($admin)->postJson('/ajax/admin/procurement', [
             'operation_id' => 'failed-receipt-retry-0001',
@@ -139,9 +195,9 @@ it('rolls back the entire receiving transaction when the stock movement cannot b
         expect((int) $item->fresh()->quantity_on_hand)->toBe(5)
             ->and(InventoryRestock::query()->count())->toBe(0)
             ->and(FinanceTransaction::query()->count())->toBe(0)
-            ->and(\Illuminate\Support\Facades\DB::table('receiving_operations')->count())->toBe(0);
+            ->and(DB::table('receiving_operations')->count())->toBe(0);
     } finally {
-        \App\Models\InventoryAdjustment::flushEventListeners();
+        InventoryAdjustment::flushEventListeners();
     }
     $this->actingAs($admin)->postJson('/ajax/admin/procurement', [
         'operation_id' => 'failed-receipt-retry-0001',
@@ -215,7 +271,7 @@ it('adds a legacy pending receipt to inventory in parts without silently applyin
         'low_stock_threshold' => 1,
         'status' => 'active',
     ]);
-    $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) \Illuminate\Support\Str::uuid(), 'inventory_item_id' => $otherItem->id, 'quantity_received' => 2, 'confirmed' => true])->assertCreated();
+    $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) Str::uuid(), 'inventory_item_id' => $otherItem->id, 'quantity_received' => 2, 'confirmed' => true])->assertCreated();
     expect($legacy->fresh()->receipt_status)->toBe('pending')
         ->and($item->fresh()->quantity_on_hand)->toBe(0)
         ->and($otherItem->fresh()->quantity_on_hand)->toBe(2);
@@ -239,7 +295,7 @@ it('locks all receiving products in stable order before creating receipt lines',
         'quantity_on_hand' => 0, 'low_stock_threshold' => 1,
     ]);
     $queries = [];
-    \Illuminate\Support\Facades\DB::listen(function ($event) use (&$queries) {
+    DB::listen(function ($event) use (&$queries) {
         $queries[] = ['sql' => strtolower(str_replace(['"', '`'], '', $event->sql)), 'bindings' => $event->bindings];
     });
 
@@ -275,7 +331,7 @@ it('records all scanned invoice lines and logs the invoice cost only once', func
         'low_stock_threshold' => 1,
     ]);
 
-    $response = $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) \Illuminate\Support\Str::uuid(),
+    $response = $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) Str::uuid(),
         'items' => [
             ['inventory_item_id' => $firstItem->id, 'quantity_received' => 4, 'quantity_invoiced' => 5, 'confirmed' => true],
             ['inventory_item_id' => $secondItem->id, 'quantity_received' => 2, 'quantity_invoiced' => 2, 'confirmed' => true],
@@ -306,7 +362,7 @@ it('preserves unknown invoice details while recording a receipt total only once'
         'quantity_on_hand' => 0, 'low_stock_threshold' => 1,
     ]);
 
-    $response = $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) \Illuminate\Support\Str::uuid(),
+    $response = $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) Str::uuid(),
         'items' => [
             ['inventory_item_id' => $firstItem->id, 'quantity_received' => 4, 'confirmed' => true],
             ['inventory_item_id' => $secondItem->id, 'quantity_received' => 2, 'quantity_invoiced' => 0, 'confirmed' => true],
@@ -329,14 +385,14 @@ it('requires confirmation of every line before saving a multi-item receipt', fun
     $admin = User::factory()->create(['role' => 'admin']);
     $item = stockItem(0);
 
-    $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) \Illuminate\Support\Str::uuid(),
+    $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) Str::uuid(),
         'items' => [
             ['inventory_item_id' => $item->id, 'quantity_received' => 4, 'quantity_invoiced' => 4],
         ],
     ])->assertStatus(422)
         ->assertJsonValidationErrors(['items.0.confirmed']);
 
-    $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) \Illuminate\Support\Str::uuid(),
+    $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) Str::uuid(),
         'inventory_item_id' => $item->id,
         'quantity_received' => 4,
     ])->assertStatus(422)
@@ -352,7 +408,7 @@ it('voids a legacy pending receipt and removes its expense, but not one already 
     $item = stockItem(0);
 
     // Unauthorized user cannot perform stock receiving
-    $this->actingAs($staff)->postJson('/ajax/admin/procurement', ['operation_id' => (string) \Illuminate\Support\Str::uuid(), 'inventory_item_id' => $item->id, 'quantity_received' => 5, 'confirmed' => true])->assertForbidden();
+    $this->actingAs($staff)->postJson('/ajax/admin/procurement', ['operation_id' => (string) Str::uuid(), 'inventory_item_id' => $item->id, 'quantity_received' => 5, 'confirmed' => true])->assertForbidden();
 
     $legacy = InventoryRestock::query()->create([
         'inventory_item_id' => $item->id,
@@ -377,7 +433,7 @@ it('voids a legacy pending receipt and removes its expense, but not one already 
     expect(FinanceTransaction::where('inventory_restock_id', $a)->count())->toBe(0);
     $this->actingAs($admin)->postJson("/ajax/admin/procurement/{$a}/stock")->assertStatus(422);
 
-    $b = $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) \Illuminate\Support\Str::uuid(), 'inventory_item_id' => $item->id, 'quantity_received' => 5, 'cost' => 50, 'confirmed' => true])->json('restock.id');
+    $b = $this->actingAs($admin)->postJson('/ajax/admin/procurement', ['operation_id' => (string) Str::uuid(), 'inventory_item_id' => $item->id, 'quantity_received' => 5, 'cost' => 50, 'confirmed' => true])->json('restock.id');
     $this->actingAs($admin)->postJson("/ajax/admin/procurement/{$b}/void", ['reason' => 'Changed my mind'])->assertStatus(422);
 });
 
@@ -399,7 +455,7 @@ it('records sales and cancellations in the stock ledger', function () {
     $customer = Customer::create(['name' => 'Buyer', 'contact_number' => '0911']);
 
     $id = $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
-        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
+        'operation_id' => (string) Str::uuid(),
         'customer_id' => $customer->id, 'transaction_type' => 'drop_off', 'service_amount' => 0, 'total_amount' => 40,
         'cash_tendered' => 40, 'items' => [['inventory_item_id' => $item->id, 'quantity' => 2]],
     ])->assertOk()->json('transaction.id');
