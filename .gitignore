@@ -27,6 +27,13 @@ yarn-error.log
 
 *firebase*adminsdk*.json
 firebase-service-account*.json
+*service-account*.json
+*service_account*.json
+*.key
+*.p12
+*.pfx
+*private*.pem
+*-key.pem
 
 # local-only database connection / dumps (never commit)
 /.env.tidb

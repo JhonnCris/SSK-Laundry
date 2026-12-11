@@ -32,6 +32,12 @@ export function errorText(err) {
     return err?.message || 'Something went wrong. Please try again.';
 }
 
+/** A missing, unreadable or server-error response cannot prove that a write failed. */
+export function isUncertainWrite(error) {
+    const status = Number(error?.status || 0);
+    return !Number.isFinite(status) || status === 0 || status >= 500 || status < 400;
+}
+
 export async function api(url, options = {}) {
     let res;
     try {
@@ -91,7 +97,7 @@ export function toast(message, type = 'error') {
     close.addEventListener('click', () => el.remove());
     el.append(text, close);
     stack.appendChild(el);
-    setTimeout(() => el.remove(), type === 'error' ? 9000 : 5000);
+    if (type !== 'error') setTimeout(() => el.remove(), 10000);
 }
 
 const PAGE_SIZE = 8;

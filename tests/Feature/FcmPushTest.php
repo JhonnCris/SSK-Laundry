@@ -44,10 +44,13 @@ function fcmOrder(): LaundryTransaction
 {
     $customer = Customer::create(['name' => 'Push Customer', 'contact_number' => '0900']);
 
-    return LaundryTransaction::create([
+    $order = LaundryTransaction::create([
         'customer_id' => $customer->id, 'transaction_type' => 'drop_off', 'status' => 'processing',
         'payment_status' => 'paid', 'subtotal' => 10, 'total_amount' => 10,
     ]);
+    $order->forceFill(['requires_washer_snapshot' => false, 'requires_dryer_snapshot' => false])->save();
+
+    return $order;
 }
 
 it('requires a valid signature for the customer opt-in page and stores the device token', function () {

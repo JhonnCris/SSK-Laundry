@@ -11,9 +11,10 @@ uses(RefreshDatabase::class);
 function pricingPayload(array $overrides = []): array
 {
     $customer = Customer::create(['name' => 'Test Customer', 'contact_number' => '0900']);
-    $service = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true]);
+    $service = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false]);
 
     return array_merge([
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
         'customer_id' => $customer->id,
         'transaction_type' => 'drop_off',
         'service_id' => $service->id,

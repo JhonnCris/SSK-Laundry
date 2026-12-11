@@ -8,7 +8,7 @@ import { handleInventoryClick } from './inventory.js';
 import { handleHistorySearch, handleQueueClick } from './queue.js';
 import { handleAdminClick, loadAdminBootstrap, loadAudit, renderFinanceFiltered } from './admin.js';
 import { handleNavigationClick } from './navigation.js';
-import { handleBillsClick, loadBills } from './bills.js';
+import { handleBillsClick, handleExpenseSearch, loadBills } from './bills.js';
 import { loadStaffBootstrap, renderBaskets } from './bootstrap.js';
 import { toast } from './core.js';
 import { applyLocale, currentLocale } from './i18n.js';
@@ -86,6 +86,7 @@ export function bootStaffApp() {
     app.addEventListener('input', (e) => {
         const t = e.target;
         if (!(t instanceof Element)) return;
+        if (handleExpenseSearch(t, app)) return;
         if (handleCustomerSearch(t, app)) return;
         if (handleHistorySearch(t)) return;
         if (tx.handleTransactionInput(t)) return;

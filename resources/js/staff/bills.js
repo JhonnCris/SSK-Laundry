@@ -1,7 +1,7 @@
 /**
  * Admin: Bills & Expenses (monthly checklist, partial payments, one-off expenses, bill templates)
  */
-import { api, esc, money, paginate } from './core.js';
+import { api, esc, isUncertainWrite, money, paginate, toast } from './core.js';
 
 const CATEGORY = { utilities: 'Utilities', rent: 'Rent', tax: 'Tax', supplies: 'Supplies', repairs: 'Repairs', other: 'Other', stock: 'Stock' };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -65,11 +65,13 @@ function render(app, data) {
     paginate(rows);
 
     const exp = app.querySelector('[data-expense-rows]');
-    exp.innerHTML = data.expenses.length
-        ? data.expenses
+    const search = (app.querySelector('[data-expense-search]')?.value || '').trim().toLowerCase();
+    const expenses = data.expenses.filter((e) => [e.description, e.category, CATEGORY[e.category], e.reference_no].some((value) => String(value || '').toLowerCase().includes(search)));
+    exp.innerHTML = expenses.length
+        ? expenses
               .map((e) => `<div class="order-row exp-row"><span data-label="Date">${esc(dayLabel(e.date))}</span><strong>${esc(e.description)}</strong><span data-label="Category">${esc(CATEGORY[e.category] || e.category)}</span><span data-label="Ref">${esc(e.reference_no || '—')}</span><span class="num" data-label="Amount">${money(e.amount)}</span><span class="user-actions">${e.can_void ? `<button type="button" class="action-btn-danger" data-void-expense="${e.id}">Remove</button>` : ''}</span></div>`)
               .join('')
-        : '<div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">No expenses recorded this month.</span></div>';
+        : `<div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">${search ? 'No expenses match your search.' : 'No expenses recorded this month.'}</span></div>`;
     paginate(exp);
 
     const tpl = app.querySelector('[data-bill-template-rows]');
@@ -79,6 +81,12 @@ function render(app, data) {
               .join('')
         : '<div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">No bills yet.</span></div>';
     paginate(tpl);
+}
+
+export function handleExpenseSearch(target, app) {
+    if (!target.matches('[data-expense-search]')) return false;
+    if (app._bills) render(app, app._bills);
+    return true;
 }
 
 export function loadBills(app, month) {
@@ -162,17 +170,37 @@ export function handleBillsClick(t, e, ctx) {
     }
     if (t.closest('[data-confirm-pay]')) {
         e.preventDefault();
+        const saveButton = t.closest('[data-confirm-pay]');
+        if (saveButton.disabled) return true;
         const amount = Number(val('[data-pay-amount]'));
         if (!(amount > 0)) return showError('[data-pay-error]', 'Enter how much you are paying now.'), true;
         const billed = val('[data-pay-billed]');
         const body = { amount, amount_due: billed === '' ? null : Number(billed), paid_on: val('[data-pay-date]') || null, reference_no: val('[data-pay-reference]').trim() || null, notes: val('[data-pay-notes]').trim() || null };
+        const modal = q('[data-pay-modal]');
+        let uncertain = false;
+        saveButton.disabled = true;
+        if (modal) {
+            modal.dataset.requestPending = 'true';
+            modal.setAttribute('aria-busy', 'true');
+        }
         api(`/ajax/admin/bill-statements/${val('[data-pay-statement-id]')}/payments`, { method: 'POST', body: JSON.stringify(body) })
             .then((r) => {
+                if (modal) delete modal.dataset.requestPending;
                 hideModal('[data-pay-modal]');
                 openNotice('Payment recorded', r.statement.status === 'paid' ? `${r.statement.name} is fully paid.` : `${money(r.statement.balance)} is still left on ${r.statement.name}.`, 'success');
                 refresh();
             })
-            .catch((ex) => showError('[data-pay-error]', ex.message));
+            .catch((ex) => {
+                uncertain = isUncertainWrite(ex);
+                showError('[data-pay-error]', uncertain ? 'Could not confirm this payment. Check the bill in another tab or ask an administrator before trying again.' : ex.message);
+            })
+            .finally(() => {
+                if (modal) {
+                    if (!uncertain) delete modal.dataset.requestPending;
+                    modal.removeAttribute('aria-busy');
+                }
+                saveButton.disabled = uncertain;
+            });
         return true;
     }
 
@@ -231,16 +259,36 @@ export function handleBillsClick(t, e, ctx) {
     }
     if (t.closest('[data-confirm-expense]')) {
         e.preventDefault();
+        const saveButton = t.closest('[data-confirm-expense]');
+        if (saveButton.disabled) return true;
         const body = { description: val('[data-exp-description]').trim(), category: val('[data-exp-category]'), amount: Number(val('[data-exp-amount]')), paid_on: val('[data-exp-date]') || null, reference_no: val('[data-exp-reference]').trim() || null };
         if (!body.description) return showError('[data-exp-error]', 'Describe what was paid for.'), true;
         if (!(body.amount > 0)) return showError('[data-exp-error]', 'Enter the amount paid.'), true;
+        saveButton.disabled = true;
+        const modal = q('[data-expense-modal]');
+        let uncertain = false;
+        if (modal) {
+            modal.dataset.requestPending = 'true';
+            modal.setAttribute('aria-busy', 'true');
+        }
         api('/ajax/admin/expenses', { method: 'POST', body: JSON.stringify(body) })
             .then(() => {
+                if (modal) delete modal.dataset.requestPending;
                 hideModal('[data-expense-modal]');
-                openNotice('Expense recorded', `${body.description} was added to this month's expenses.`, 'success');
+                toast('Expense recorded.', 'success');
                 refresh();
             })
-            .catch((ex) => showError('[data-exp-error]', ex.message));
+            .catch((ex) => {
+                uncertain = isUncertainWrite(ex);
+                showError('[data-exp-error]', uncertain ? 'Could not confirm this expense. Check the expense log in another tab or ask an administrator before trying again.' : ex.message);
+            })
+            .finally(() => {
+                if (modal) {
+                    if (!uncertain) delete modal.dataset.requestPending;
+                    modal.removeAttribute('aria-busy');
+                }
+                saveButton.disabled = uncertain;
+            });
         return true;
     }
 

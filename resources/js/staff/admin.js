@@ -1,8 +1,79 @@
 /**
  * Admin: dashboard KPIs, filters, export + stock receiving
  */
-import { api, esc, money, paginate, qtyUnit } from './core.js';
-import { parseInvoiceText, scanInvoiceImage } from './invoice-ocr.js';
+import { api, esc, isUncertainWrite, money, paginate, qtyUnit, toast } from './core.js';
+
+function receiptStorageKey(app) {
+    const id = app.dataset?.userId;
+    return id ? `ssk_pending_receipt_v1_${id}` : null;
+}
+
+function readPendingReceipt(app) {
+    const key = receiptStorageKey(app);
+    if (!key) throw new Error('Your account could not be verified for receipt recovery.');
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const payload = JSON.parse(raw);
+    if (!payload?.operation_id || !Array.isArray(payload.items)) throw new Error('The saved receiving operation requires administrator review.');
+    return payload;
+}
+
+function savePendingReceipt(app, payload) {
+    const key = receiptStorageKey(app);
+    if (!key) throw new Error('Your account could not be verified for receipt recovery.');
+    const previous = localStorage.getItem(key);
+    if (previous && previous !== JSON.stringify(payload)) throw new Error('Resolve the previous stock receiving operation first.');
+    const value = JSON.stringify(payload);
+    localStorage.setItem(key, value);
+    if (localStorage.getItem(key) !== value) throw new Error('Could not preserve receipt recovery information.');
+}
+
+function clearPendingReceipt(app) {
+    const key = receiptStorageKey(app);
+    if (!key) throw new Error('Your account could not be verified for receipt recovery.');
+    localStorage.removeItem(key);
+    if (localStorage.getItem(key)) throw new Error('Could not clear receipt recovery information.');
+}
+
+function sendPendingReceipt(app, payload, ctx, control, isRetry = false) {
+    const modal = document.querySelector('[data-procurement-modal]');
+    const error = document.querySelector('[data-po-error]');
+    const retry = document.querySelector('[data-retry-pending-receipt]');
+    const save = document.querySelector('[data-confirm-procurement]');
+    if (control.disabled) return;
+    try { savePendingReceipt(app, payload); } catch {
+        if (error) { error.hidden = false; error.textContent = 'Cannot securely save receipt recovery information. Check browser storage and try again.'; }
+        return;
+    }
+    control.disabled = true;
+    if (save) save.disabled = true;
+    if (modal) { modal.dataset.requestPending = 'true'; modal.setAttribute('aria-busy', 'true'); }
+    api('/ajax/admin/procurement', { method: 'POST', body: JSON.stringify(payload) })
+        .then((response) => {
+            clearPendingReceipt(app);
+            if (modal) delete modal.dataset.requestPending;
+            if (retry) retry.hidden = true;
+            ctx.hideModal('[data-procurement-modal]');
+            toast(response.message || 'Stock receiving saved and inventory updated automatically.', 'success');
+            loadAdminBootstrap(app);
+        })
+        .catch((ex) => {
+            const definitiveValidation = ex?.status === 422 && !isRetry;
+            if (definitiveValidation) {
+                try { clearPendingReceipt(app); } catch { /* Keep the operation blocked if storage cannot be cleared. */ }
+            }
+            let pending = true;
+            try { pending = Boolean(readPendingReceipt(app)); } catch { /* Fail closed. */ }
+            if (error) {
+                error.hidden = false;
+                error.textContent = pending ? 'Could not confirm this stock receiving record. Retry the original operation or ask an administrator for help.' : ex.message;
+            }
+            if (retry) retry.hidden = !pending;
+            if (modal && !pending) delete modal.dataset.requestPending;
+            if (save) save.disabled = pending;
+        })
+        .finally(() => { if (control !== save) control.disabled = false; modal?.removeAttribute('aria-busy'); });
+}
 
 function statusLabel(st) {
     const map = {
@@ -258,8 +329,6 @@ function renderMachines(app, data, { resetPage = false } = {}) {
     };
     set('[data-mach-total]', all.length);
     set('[data-mach-types]', `${all.filter((m) => m.type === 'washer').length} washers · ${all.filter((m) => m.type === 'dryer').length} dryers`);
-    set('[data-mach-available]', all.filter((m) => m.status === 'available').length);
-    set('[data-mach-inuse]', `${all.filter((m) => m.status === 'in_use').length} in use`);
     const needsAttention = (machine) =>
         ['maintenance', 'out_of_service'].includes(machine.status) || Number(machine.remaining_maintenance_uses ?? 12) <= 1;
 
@@ -286,7 +355,7 @@ function renderMachines(app, data, { resetPage = false } = {}) {
             (!q || m.name.toLowerCase().includes(q)) &&
             (!type || m.type === type) &&
             (!status || m.status === status) &&
-            (!kpi || kpi === 'all' || (kpi === 'available' && m.status === 'available') || (kpi === 'attention' && needsAttention(m)))
+            (!kpi || kpi === 'all' || (kpi === 'attention' && needsAttention(m)))
     );
 
     rows.innerHTML = list.length
@@ -295,7 +364,8 @@ function renderMachines(app, data, { resetPage = false } = {}) {
                   const [label, cls] = MACHINE_STATUS[m.status] || [m.status, 'pending'];
                   const remaining = Number(m.remaining_maintenance_uses ?? 12);
                   const maintenance = remaining === 0 ? 'Cleaning due' : remaining === 1 ? '1 use left' : `${remaining} uses left`;
-                  return `<div class="order-row"><strong>${esc(m.name)}</strong><span>${m.type === 'dryer' ? 'Dryer' : 'Washer'}<br><small>${m.size === 'titan' ? 'Titan' : 'Giant'}</small></span><em class="status ${remaining <= 1 ? 'is-bad' : cls}">${esc(remaining <= 1 ? maintenance : label)}</em><span class="num">${Number(m.lifetime_usage_count ?? 0)} uses<br><small>${esc(maintenance)}</small></span><span class="user-actions"><button type="button" class="action-btn-secondary" data-edit-machine="${m.id}">Edit</button><button type="button" class="action-btn-danger" data-delete-machine="${m.id}">Delete</button></span></div>`;
+                  const cycleUses = Math.max(0, Math.min(12, 12 - remaining));
+                  return `<div class="order-row"><strong>${esc(m.name)}</strong><span>${m.type === 'dryer' ? 'Dryer' : 'Washer'}<br><small>${m.size === 'titan' ? 'Titan' : 'Giant'}</small></span><em class="status ${remaining <= 1 ? 'is-bad' : cls}">${esc(remaining <= 1 ? maintenance : label)}</em><span class="num">${cycleUses} / 12 recorded uses<br><small>${esc(maintenance)} · ${Number(m.lifetime_usage_count ?? 0)} lifetime</small></span><span class="user-actions"><button type="button" class="action-btn-secondary" data-edit-machine="${m.id}">Edit</button><button type="button" class="action-btn-danger" data-delete-machine="${m.id}">Delete</button></span></div>`;
               })
               .join('')
         : `<div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">${all.length ? 'No machines match these filters.' : 'No machines yet. Click Add machine.'}</span></div>`;
@@ -796,7 +866,7 @@ function buildActivityDetailHtml(tx) {
         <dt>Basket</dt><dd>${esc(tx.basket_tag?.code || '—')}</dd>
         <dt>Machines</dt><dd>${esc(tx.machine_summary || '—')}${(tx.machine_usages || []).length ? '<br><small>' + (tx.machine_usages || []).map((u) => esc((u.machine?.name || 'Machine') + ' ' + u.minutes + ' min')).join(', ') + '</small>' : ''}</dd>
         <dt>Load (kg)</dt><dd>${tx.load_weight_kg != null ? tx.load_weight_kg : '—'}</dd>
-        <dt>Payment</dt><dd>${esc(tx.payment_status || '—')} · Cash ${money(tx.cash_tendered || 0)} · Change ${money(tx.change_given || 0)}</dd>
+        <dt>Payment</dt><dd>${esc(tx.payment_status || '—')} · Cash tendered ${money(tx.cash_tendered || 0)} · Change ${money(tx.change_given || 0)}</dd>
       </dl>
       ${
           garments
@@ -970,7 +1040,12 @@ function openActivityDetail(app, txId) {
         const box = document.querySelector('[data-activity-detail]');
         const title = document.querySelector('[data-activity-title]');
         const hint = document.querySelector('[data-activity-hint]');
-        if (box) box.innerHTML = buildActivityDetailHtml(tx);
+        if (box) {
+            box.innerHTML = buildActivityDetailHtml(tx);
+            if (tx.transaction_type === 'drop_off' && ['pending', 'processing'].includes(tx.status) && tx.requires_washer_snapshot === null && tx.requires_dryer_snapshot === null) {
+                box.insertAdjacentHTML('beforeend', `<section><h3>Administrator review required</h3><p>Order #${esc(tx.id)} · ${esc(tx.service?.name || 'Service not recorded')} · ${esc(tx.machine_summary || 'No machine plan recorded')}</p><label class="modal-field">Machine requirements<select data-legacy-requirements><option value="">Select requirements</option><option value="washer">Washer only</option><option value="dryer">Dryer only</option><option value="both">Washer and dryer</option><option value="none">No machine required</option></select></label><label class="modal-field">Reason for resolution<input type="text" maxlength="500" data-legacy-reason></label><p class="modal-error" data-legacy-error hidden></p><button type="button" class="action-btn-primary" data-resolve-legacy="${esc(tx.id)}">Save requirements</button></section>`);
+            }
+        }
         if (title) title.textContent = 'Transaction detail';
         if (hint) {
             hint.textContent =
@@ -1024,6 +1099,10 @@ function renderSummaryAnalytics(app, data) {
         if (el) el.textContent = val;
     };
     set('[data-sum-sales]', money(m.total_sales ?? m.period_sales ?? 0));
+    set('[data-dash-sales]', money(m.total_sales ?? m.period_sales ?? 0));
+    set('[data-dash-cash]', money(m.cash_received ?? 0));
+    set('[data-dash-due]', money(m.outstanding_payments ?? 0));
+    set('[data-dash-expenses]', money(m.paid_expenses ?? m.period_expenses ?? 0));
     set('[data-sum-cash]', money(m.cash_received ?? 0));
     set('[data-sum-outstanding]', money(m.outstanding_payments ?? 0));
     set('[data-sum-retrieval]', money(m.payments_collected_on_retrieval ?? 0));
@@ -1033,7 +1112,7 @@ function renderSummaryAnalytics(app, data) {
     set('[data-sum-sales-sub]', 'Orders recorded in this period');
     set('[data-sum-outstanding-sub]', `${(data.outstanding_payments || []).length} unpaid order${(data.outstanding_payments || []).length === 1 ? '' : 's'}`);
     set('[data-sum-expenses-sub]', 'Includes stock receipts');
-    set('[data-sum-net-sub]', 'Cash received − paid expenses');
+    set('[data-sum-net-sub]', 'Cash collected − paid expenses');
     set('[data-sum-range-label]', `${data.range?.from || '—'} → ${data.range?.to || '—'}`);
 
     // Daily cash chart follows collection, including valid release payments.
@@ -1098,11 +1177,11 @@ export function renderFinanceFiltered(app, data, kpi) {
     if (kpi === 'sales') rows = rows.filter((f) => f.type === 'income');
     else if (kpi === 'cash') rows = rows.filter((f) => f.type === 'income');
     else if (kpi === 'retrieval') rows = rows.filter((f) => f.type === 'income' && String(f.description || '').includes('(paid on release)'));
-    else if (kpi === 'outstanding') rows = (data.outstanding_payments || []).map((tx) => ({ type: 'unpaid', description: `Order #${tx.id} · ${tx.customer?.name || 'Customer'} · ${tx.status.replaceAll('_', ' ')}`, amount: tx.total_amount, staff: null }));
+    else if (kpi === 'outstanding') rows = (data.outstanding_payments || []).map((tx) => ({ type: 'unpaid', description: `Order #${tx.id} · ${tx.customer?.name || 'Customer'} · ${tx.status.replaceAll('_', ' ')}`, amount: tx.outstanding_amount ?? tx.total_amount, staff: null }));
     else if (kpi === 'expenses') rows = rows.filter((f) => f.type === 'expense');
     if (title) {
         title.textContent =
-            kpi === 'sales' ? 'Sales and payment activity' : kpi === 'cash' ? 'Cash received' : kpi === 'retrieval' ? 'Payments collected on release' : kpi === 'outstanding' ? 'Customer payments due' : kpi === 'expenses' ? 'Paid expenses' : 'Finance activity';
+            kpi === 'sales' ? 'Sales and payment activity' : kpi === 'cash' ? 'Cash collected' : kpi === 'retrieval' ? 'Payments collected on release' : kpi === 'outstanding' ? 'Customer payments due' : kpi === 'expenses' ? 'Paid expenses' : 'Finance activity';
     }
     body.innerHTML = rows.length
         ? rows
@@ -1342,11 +1421,11 @@ function buildFullReport(app, data, meta = []) {
         ...meta,
         H(['CASH SUMMARY', 'AMOUNT', 'NOTES']),
         ['Total sales', m.period_sales ?? 0, 'Orders recorded in this date range'],
-        ['Total cash received', m.cash_received ?? 0, 'Payments collected in this date range'],
+        ['Total cash collected', m.cash_received ?? 0, 'Payments collected in this date range'],
         ['Payments received upon retrieval', m.payments_collected_on_retrieval ?? 0, 'Already included in total cash received'],
         ['Outstanding unpaid drop-off', m.outstanding_payments ?? 0, 'Balance remaining at the report cutoff'],
         ['Paid expenses', m.paid_expenses ?? m.period_expenses ?? 0, 'Expense payments recorded in this date range'],
-        ['Cash received less paid expenses', m.cash_less_expenses ?? m.net ?? 0, 'Collected cash minus paid expenses'],
+        ['Cash collected less paid expenses', m.cash_less_expenses ?? m.net ?? 0, 'Collected cash minus paid expenses'],
         [],
         H(['SELF SERVICE', 'BASKET', 'CUSTOMER', 'SERVICE', 'PRODUCTS', 'AMOUNT', 'PAYMENT', 'STATUS']),
         ...orderRows(selfServiceOrders),
@@ -1402,9 +1481,9 @@ function procurementLineMarkup(app, { id = '', quantityInvoiced = '', quantityRe
 
     return `<div class="po-receipt-line" data-po-line data-po-origin="${source}" data-item-id="${Number(id) || ''}">
         <label class="po-line-item"><span>Inventory item</span><select data-po-item required><option value="">Select a priced item</option>${options}</select></label>
-        <label><span>Qty on invoice</span><input type="number" data-po-invoiced-qty min="0" step="1" value="${Number(quantityInvoiced) > 0 ? Number(quantityInvoiced) : ''}" inputmode="numeric" required></label>
         <label><span>Qty received</span><input type="number" data-po-qty min="1" step="1" value="${Number(quantityReceived) > 0 ? Number(quantityReceived) : ''}" inputmode="numeric" required></label>
-        <label class="po-line-confirm"><input type="checkbox" data-po-confirm-line required><span>I verified the item and both quantities against the receipt.</span></label>
+        <label><span>Qty on invoice (optional)</span><input type="number" data-po-invoiced-qty min="0" step="1" value="${quantityInvoiced === '' || quantityInvoiced == null ? '' : Number(quantityInvoiced)}" inputmode="numeric"></label>
+        <label class="po-line-confirm"><input type="checkbox" data-po-confirm-line required><span>I verified the item and entered quantities.</span></label>
         <strong class="po-line-review-status" data-po-line-status>Needs review</strong>
         <button type="button" class="text-button po-line-remove" data-po-remove-line>Remove item</button>
     </div>`;
@@ -1418,29 +1497,23 @@ function updateProcurementLineConfirmation(line) {
     if (status) status.textContent = confirmed ? 'Confirmed' : 'Needs review';
 }
 
-function clearProcurementSource(app) {
-    const image = app.querySelector('[data-po-preview]');
-    if (image?.dataset.objectUrl) {
-        URL.revokeObjectURL(image.dataset.objectUrl);
-        delete image.dataset.objectUrl;
-    }
-    if (image) {
-        image.removeAttribute('src');
-    }
-    const source = app.querySelector('[data-po-source-preview]');
-    if (source) source.hidden = true;
-    const transcript = app.querySelector('[data-po-ocr-text]');
-    if (transcript) transcript.textContent = '';
-    const details = app.querySelector('[data-po-ocr-details]');
-    if (details) details.hidden = true;
+export function updateProcurementCost(modal, rawValue) {
+    const total = modal.querySelector('[data-po-total]');
+    const raw = rawValue.trim();
+    const value = Number(raw);
+    if (total) total.textContent = raw === '' ? 'Not entered' : (Number.isFinite(value) && value >= 0 ? money(value) : 'Enter a valid cost');
 }
 
 function bindProcurementScanner(app) {
-    const input = app.querySelector('[data-po-receipt-scan]');
-    if (!input || input.dataset.scanBound === '1') return;
-    input.dataset.scanBound = '1';
+    const modal = app.querySelector('[data-procurement-modal]');
+    if (!modal || modal.dataset.scanBound === '1') return;
+    modal.dataset.scanBound = '1';
 
     const invalidateConfirmation = (event) => {
+        const costInput = event.target.closest('[data-po-cost]');
+        if (costInput) {
+            updateProcurementCost(modal, costInput.value);
+        }
         const field = event.target.closest('[data-po-item], [data-po-invoiced-qty], [data-po-qty]');
         if (field) {
             const line = field.closest('[data-po-line]');
@@ -1461,103 +1534,6 @@ function bindProcurementScanner(app) {
         }
         const confirmation = event.target.closest('[data-po-confirm-line]');
         if (confirmation) updateProcurementLineConfirmation(confirmation.closest('[data-po-line]'));
-    });
-
-    input.addEventListener('change', async () => {
-        const file = input.files?.[0];
-        if (!file) return;
-
-        const status = app.querySelector('[data-po-scan-status]');
-        const error = app.querySelector('[data-po-error]');
-        const lines = app.querySelector('[data-po-lines]');
-        const buttons = [
-            app.querySelector('[data-po-upload]'),
-            app.querySelector('[data-po-add-item]'),
-        ].filter(Boolean);
-        const set = (selector, value) => {
-            const field = app.querySelector(selector);
-            if (field && !field.value) field.value = value;
-        };
-
-        if (error) error.hidden = true;
-        const imagePreview = app.querySelector('[data-po-preview]');
-        buttons.forEach((button) => {
-            button.disabled = true;
-        });
-        if (status) status.textContent = 'Reading invoice locally…';
-
-        try {
-            clearProcurementSource(app);
-            if (!file.type.startsWith('image/')) {
-                throw new Error('Choose an invoice image file, such as a photo, JPG, or PNG.');
-            }
-            if (file.size > 12 * 1024 * 1024) {
-                throw new Error('The image is too large to scan. Choose an image smaller than 12 MB.');
-            }
-
-            if (imagePreview) {
-                const objectUrl = URL.createObjectURL(file);
-                imagePreview.src = objectUrl;
-                imagePreview.dataset.objectUrl = objectUrl;
-                app.querySelector('[data-po-source-preview]').hidden = false;
-            }
-            const text = await scanInvoiceImage(file, (progress) => {
-                if (status) status.textContent = `Processing invoice in this browser: ${progress}…`;
-            });
-            const transcript = app.querySelector('[data-po-ocr-text]');
-            const transcriptDetails = app.querySelector('[data-po-ocr-details]');
-            if (transcript) transcript.textContent = text.trim() || 'No text was recognized in this image.';
-            if (transcriptDetails) {
-                transcriptDetails.hidden = false;
-                transcriptDetails.open = true;
-            }
-            const parsed = parseInvoiceText(text, app._adminBootstrap?.inventory || []);
-            if (parsed.lines.length > 50) {
-                throw new Error('This invoice has more than 50 priced inventory items. Scan a smaller group of items at a time.');
-            }
-            set('[data-po-invoice]', parsed.invoiceNumber);
-            set('[data-po-invoice-date]', parsed.invoiceDate);
-            set('[data-po-supplier]', parsed.supplier);
-            set('[data-po-cost]', parsed.total);
-            if (lines) {
-                lines.querySelectorAll('[data-po-line][data-po-origin="ocr"]').forEach((line) => line.remove());
-                lines.querySelector('.dash-empty')?.remove();
-                if (parsed.lines.length) {
-                    lines.insertAdjacentHTML('beforeend', parsed.lines.map((line) => procurementLineMarkup(app, {
-                        id: line.id,
-                        quantityInvoiced: line.quantity,
-                        quantityReceived: line.quantity,
-                        source: 'ocr',
-                    })).join(''));
-                } else if (!lines.querySelector('[data-po-line]')) {
-                    lines.innerHTML = '<p class="dash-empty">No invoice items were recognized. Add items manually and compare them with the invoice.</p>';
-                }
-            }
-            if (status) {
-                if (!parsed.lines.length) {
-                    status.textContent = 'No invoice items were recognized. Add inventory lines manually below or try another image.';
-                } else {
-                    status.textContent = 'OCR suggestions are ready. Verify every line against the invoice and confirm it before saving.';
-                }
-            }
-        } catch (scanError) {
-            const message = scanError instanceof Error
-                ? scanError.message
-                : typeof scanError === 'string'
-                    ? scanError
-                    : scanError?.message || 'The invoice could not be scanned because the OCR service failed to initialize.';
-            console.error('Invoice OCR failed:', scanError);
-            if (status) status.textContent = 'You can try another image or add the receipt items manually.';
-            if (error) {
-                error.textContent = message;
-                error.hidden = false;
-            }
-        } finally {
-            buttons.forEach((button) => {
-                button.disabled = false;
-            });
-            input.value = '';
-        }
     });
 }
 
@@ -1598,18 +1574,17 @@ export function loadAdminBootstrap(app) {
                               const qty = r.quantity_received ?? '—';
                               const st = r.receipt_status || 'pending';
                               const badge = {
-                                  pending: ['Not yet stocked', 'is-wait'],
+                                  pending: ['Legacy pending', 'is-wait'],
                                   partial: [`${r.stocked_quantity} of ${r.quantity_received} stocked`, 'is-wait'],
                                   stocked: ['In inventory', 'ready'],
                                   voided: ['Voided', 'is-bad'],
                               }[st];
-                              const add = st === 'pending' || st === 'partial' ? `<button type="button" class="action-btn-primary" data-stock-restock="${r.id}" title="Add delivered stock to the inventory quantity">Add to inventory</button>` : '';
                               const voidBtn = st === 'pending' ? `<button type="button" class="action-btn-danger" data-void-restock="${r.id}" title="Cancel a receipt entered by mistake">Void</button>` : '';
-                              const action = `<span class="user-actions"><em class="status ${badge[1]}" title="${esc(r.void_reason || '')}">${esc(badge[0])}</em>${add}${voidBtn}</span>`;
+                              const action = `<span class="user-actions"><em class="status ${badge[1]}" title="${esc(r.void_reason || '')}">${esc(badge[0])}</em>${voidBtn}</span>`;
                               return `<div class="order-row"><strong>${date}</strong><span>${esc(inv)}</span><span>${esc(item)}</span><span>${esc(supplier)}</span><span class="num">${invQty}</span><span class="num">${qty}</span>${action}</div>`;
                           })
                           .join('')
-                    : '<div class="order-row"><span style="grid-column:1/-1">No stock receipts yet. Click Record receipt to log a delivery, then Add to inventory.</span></div>';
+                    : '<div class="order-row"><span style="grid-column:1/-1">No stock receipts yet. Click Record receipt to log a delivery and update inventory.</span></div>';
                 paginate(rows);
             }
             const countEl = app.querySelector('[data-admin-restock-count]');
@@ -1625,8 +1600,9 @@ export function loadAdminBootstrap(app) {
                         (restocks[0].quantity_received || 0);
                 }
             }
+            const awaiting = data.metrics?.receipts_awaiting_stock ?? 0;
             const awaitingEl = app.querySelector('[data-admin-restock-sub]');
-            if (awaitingEl) awaitingEl.textContent = `${data.metrics?.receipts_awaiting_stock ?? 0} not yet in inventory`;
+            if (awaitingEl) awaitingEl.textContent = awaiting > 0 ? `${awaiting} legacy pending review` : 'Inventory updated automatically';
             const spendEl = app.querySelector('[data-admin-month-spend]');
             if (spendEl && data.metrics) {
                 spendEl.textContent = money(data.metrics.receipts_spend ?? 0);
@@ -1649,6 +1625,22 @@ export function loadAdminBootstrap(app) {
 }
 
 export function handleAdminClick(t, e, ctx) {
+    const legacy = t.closest('[data-resolve-legacy]');
+    if (legacy) {
+        e.preventDefault();
+        if (legacy.disabled) return true;
+        const box = legacy.closest('section');
+        const choice = box.querySelector('[data-legacy-requirements]').value;
+        const reason = box.querySelector('[data-legacy-reason]').value.trim();
+        const error = box.querySelector('[data-legacy-error]');
+        if (!choice || !reason) { error.textContent = 'Select requirements and enter a reason.'; error.hidden = false; return true; }
+        legacy.disabled = true;
+        api(`/ajax/admin/transactions/${legacy.dataset.resolveLegacy}/resolve-machine-requirements`, { method: 'POST', body: JSON.stringify({ requires_washer: ['washer', 'both'].includes(choice), requires_dryer: ['dryer', 'both'].includes(choice), reason }) })
+            .then(() => { toast('Machine requirements saved.', 'success'); openActivityDetail(ctx.app, legacy.dataset.resolveLegacy); })
+            .catch((ex) => { error.textContent = ex.message; error.hidden = false; })
+            .finally(() => { legacy.disabled = false; });
+        return true;
+    }
     const { showModal, hideModal, openConfirm, openNotice, openError, app } = ctx;
 
     const kpiCard = t.closest('[data-kpi]');
@@ -2213,6 +2205,9 @@ export function handleAdminClick(t, e, ctx) {
         setVal('[data-svc-price]', svc?.base_price ?? '');
         setVal('[data-service-rate]', svc?.rate_per_kg ?? '');
         setVal('[data-service-active]', svc && !svc.is_active ? '0' : '1');
+        const washer = svc?.requires_washer;
+        const dryer = svc?.requires_dryer;
+        setVal('[data-service-machine-requirements]', washer == null || dryer == null ? '' : washer ? (dryer ? 'both' : 'washer') : (dryer ? 'dryer' : 'none'));
         document.querySelector('[data-service-error]').hidden = true;
         showModal('[data-service-modal]');
         return true;
@@ -2228,12 +2223,20 @@ export function handleAdminClick(t, e, ctx) {
         const id = val('[data-service-id]');
         const rate = val('[data-service-rate]');
         const body = { name: val('[data-service-name]').trim(), base_price: Number(val('[data-svc-price]')), rate_per_kg: rate === '' ? null : Number(rate), is_active: val('[data-service-active]') === '1' };
+        const requirements = val('[data-service-machine-requirements]');
+        if (requirements) {
+            body.requires_washer = ['washer', 'both'].includes(requirements);
+            body.requires_dryer = ['dryer', 'both'].includes(requirements);
+        }
         const err = document.querySelector('[data-service-error]');
-        if (!body.name || val('[data-svc-price]') === '' || !(body.base_price >= 0)) {
+        if (!body.name || val('[data-svc-price]') === '' || !(body.base_price >= 0) || (!id && !requirements)) {
             err.hidden = false;
-            err.textContent = 'Enter a name and a drop-off price (0 or more).';
+            err.textContent = 'Enter a name, a drop-off price (0 or more), and machine requirements for a new service.';
             return true;
         }
+        const saveButton = t.closest('[data-confirm-service]');
+        if (saveButton.disabled) return true;
+        saveButton.disabled = true;
         api(id ? `/ajax/admin/services/${id}` : '/ajax/admin/services', { method: id ? 'PATCH' : 'POST', body: JSON.stringify(body) })
             .then(() => {
                 hideModal('[data-service-modal]');
@@ -2243,7 +2246,7 @@ export function handleAdminClick(t, e, ctx) {
             .catch((ex) => {
                 err.hidden = false;
                 err.textContent = ex.message;
-            });
+            }).finally(() => { saveButton.disabled = false; });
         return true;
     }
 
@@ -2334,9 +2337,39 @@ export function handleAdminClick(t, e, ctx) {
     }
 
     // Stock receiving (procurement)
+    if (t.closest('[data-retry-pending-receipt]')) {
+        e.preventDefault();
+        const retry = t.closest('[data-retry-pending-receipt]');
+        try {
+            const pending = readPendingReceipt(app);
+            if (pending) sendPendingReceipt(app, pending, ctx, retry, true);
+        } catch {
+            const error = document.querySelector('[data-po-error]');
+            if (error) { error.hidden = false; error.textContent = 'Cannot access receipt recovery information. Ask an administrator for help.'; }
+        }
+        return true;
+    }
     if (t.closest('[data-open-procurement]')) {
         e.preventDefault();
         const err = document.querySelector('[data-po-error]');
+        try {
+            const pending = readPendingReceipt(app);
+            if (pending) {
+                if (err) { err.hidden = false; err.textContent = 'A previous stock receiving operation is unresolved. Retry the original operation.'; }
+                const retry = document.querySelector('[data-retry-pending-receipt]');
+                if (retry) retry.hidden = false;
+                const save = document.querySelector('[data-confirm-procurement]');
+                if (save) save.disabled = true;
+                showModal('[data-procurement-modal]');
+                return true;
+            }
+        } catch {
+            if (err) { err.hidden = false; err.textContent = 'Cannot access receipt recovery information. Check browser storage or ask an administrator.'; }
+            const save = document.querySelector('[data-confirm-procurement]');
+            if (save) save.disabled = true;
+            showModal('[data-procurement-modal]');
+            return true;
+        }
         if (err) err.hidden = true;
         const set = (sel, val) => {
             const el = document.querySelector(sel);
@@ -2346,21 +2379,22 @@ export function handleAdminClick(t, e, ctx) {
         set('[data-po-invoice-date]', '');
         set('[data-po-supplier]', '');
         set('[data-po-cost]', '');
+        const total = document.querySelector('[data-po-total]');
+        if (total) total.textContent = 'Not entered';
         set('[data-po-notes]', '');
-        clearProcurementSource(app);
         const lines = document.querySelector('[data-po-lines]');
-        if (lines) lines.innerHTML = '<p class="dash-empty">Uploaded invoice items will appear here. You can also add items manually.</p>';
-        const status = document.querySelector('[data-po-scan-status]');
-        if (status) status.textContent = 'JPG, PNG, or another image format · up to 12 MB';
-        const scanInput = document.querySelector('[data-po-receipt-scan]');
-        if (scanInput) scanInput.value = '';
+        if (lines) lines.innerHTML = '';
+        const details = document.querySelector('[data-procurement-modal] details');
+        if (details) details.open = false;
+        const modal = document.querySelector('[data-procurement-modal]');
+        if (modal) {
+            delete modal.dataset.operationId;
+            delete modal.dataset.requestPending;
+        }
+        const saveBtn = document.querySelector('[data-confirm-procurement]');
+        if (saveBtn) saveBtn.disabled = false;
         showModal('[data-procurement-modal]');
-        return true;
-    }
-    if (t.closest('[data-po-upload]')) {
-        e.preventDefault();
-        const input = document.querySelector('[data-po-receipt-scan]');
-        input?.click();
+        document.querySelector('[data-po-add-item]')?.click();
         return true;
     }
     if (t.closest('[data-po-add-item]')) {
@@ -2387,19 +2421,22 @@ export function handleAdminClick(t, e, ctx) {
     }
     if (t.closest('[data-close-procurement]')) {
         e.preventDefault();
-        clearProcurementSource(app);
         hideModal('[data-procurement-modal]');
         return true;
     }
     if (t.closest('[data-confirm-procurement]')) {
         e.preventDefault();
-        const lines = [...document.querySelectorAll('[data-po-line]')].map((line) => ({
-            inventory_item_id: Number(line.querySelector('[data-po-item]')?.value || 0),
-            quantity_invoiced: Number(line.querySelector('[data-po-invoiced-qty]')?.value ?? ''),
-            quantity_received: Number(line.querySelector('[data-po-qty]')?.value || 0),
-            has_invoice_quantity: (line.querySelector('[data-po-invoiced-qty]')?.value || '').trim() !== '',
-            confirmed: Boolean(line.querySelector('[data-po-confirm-line]')?.checked),
-        }));
+        const saveButton = t.closest('[data-confirm-procurement]');
+        if (saveButton.disabled) return true;
+        const lines = [...document.querySelectorAll('[data-po-line]')].map((line) => {
+            const invoiceQuantity = (line.querySelector('[data-po-invoiced-qty]')?.value || '').trim();
+            return {
+                inventory_item_id: Number(line.querySelector('[data-po-item]')?.value || 0),
+                quantity_invoiced: invoiceQuantity === '' ? null : Number(invoiceQuantity),
+                quantity_received: Number(line.querySelector('[data-po-qty]')?.value || 0),
+                confirmed: Boolean(line.querySelector('[data-po-confirm-line]')?.checked),
+            };
+        });
         const supplier = (document.querySelector('[data-po-supplier]')?.value || '').trim();
         const invoice = (document.querySelector('[data-po-invoice]')?.value || '').trim();
         const invoiceDate = document.querySelector('[data-po-invoice-date]')?.value || null;
@@ -2409,32 +2446,32 @@ export function handleAdminClick(t, e, ctx) {
         const err = document.querySelector('[data-po-error]');
         if (!lines.length || lines.length > 50 || lines.some((line) =>
             !line.inventory_item_id ||
-            !line.has_invoice_quantity ||
-            !Number.isInteger(line.quantity_invoiced) ||
-            line.quantity_invoiced < 0 ||
+            (line.quantity_invoiced !== null && (!Number.isInteger(line.quantity_invoiced) || line.quantity_invoiced < 0)) ||
             !Number.isInteger(line.quantity_received) ||
             line.quantity_received < 1 ||
             !line.confirmed
         )) {
             if (err) {
                 err.hidden = false;
-                err.textContent = 'Add up to 50 priced items, enter a valid invoice and received quantity for each, and confirm every line after checking the receipt.';
+                err.textContent = 'Add up to 50 priced items, enter valid received quantities and confirm every line. Invoice quantities are optional.';
             }
             return true;
         }
         const mismatches = lines
-            .filter((line) => line.quantity_received !== line.quantity_invoiced)
+            .filter((line) => line.quantity_invoiced !== null && line.quantity_received !== line.quantity_invoiced)
             .map((line) => {
                 const item = pricedInventoryItems(app).find((candidate) => Number(candidate.id) === line.inventory_item_id);
                 return `${item?.name || 'Item'}: invoice ${line.quantity_invoiced}, received ${line.quantity_received}`;
             });
         openConfirm(
-            'Save this receipt?',
-            `Record ${lines.length} item${lines.length === 1 ? '' : 's'}${supplier ? ' from ' + supplier : ''}.${invoice ? ' Invoice ' + invoice + '.' : ''}${mismatches.length ? ` Quantity difference: ${mismatches.join('; ')}.` : ''} The invoice total is logged once. Inventory is not changed until you add each receipt to inventory.`,
+            'Save Stock Receiving?',
+            `Record ${lines.length} item${lines.length === 1 ? '' : 's'}${supplier ? ' from ' + supplier : ''}.${invoice ? ' Invoice ' + invoice + '.' : ''}${mismatches.length ? ` Quantity difference: ${mismatches.join('; ')}.` : ''} Inventory quantities will be updated automatically upon saving.`,
             () => {
-                api('/ajax/admin/procurement', {
-                    method: 'POST',
-                    body: JSON.stringify({
+                if (saveButton.disabled) return false;
+                const modal = document.querySelector('[data-procurement-modal]');
+                const operationId = (modal?.dataset?.operationId) || (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `rc_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`);
+                const payload = {
+                        operation_id: operationId,
                         items: lines.map(({ inventory_item_id, quantity_received, quantity_invoiced, confirmed }) => ({
                             inventory_item_id,
                             quantity_received,
@@ -2447,24 +2484,8 @@ export function handleAdminClick(t, e, ctx) {
                         restocked_at: invoiceDate,
                         cost: cost,
                         notes: notes || null,
-                    }),
-                })
-                    .then((r) => {
-                    clearProcurementSource(app);
-                    hideModal('[data-procurement-modal]');
-                        openNotice(
-                            'Receipt recorded',
-                            r.message || 'Receipt saved.',
-                            'success'
-                        );
-                        loadAdminBootstrap(app);
-                    })
-                    .catch((ex) => {
-                        if (err) {
-                            err.hidden = false;
-                            err.textContent = ex.message;
-                        }
-                    });
+                    };
+                sendPendingReceipt(app, payload, ctx, saveButton);
             }
         );
         return true;

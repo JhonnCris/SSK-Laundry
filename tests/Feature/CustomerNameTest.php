@@ -32,11 +32,11 @@ it('works without a middle name and trims stray spaces', function () {
         ->and($response->json('customer.middle_name'))->toBeNull();
 });
 
-it('requires a first and last name', function () {
+it('requires a first name and allows optional last name and phone', function () {
     $staff = staffForNames();
 
-    $this->actingAs($staff)->postJson('/ajax/staff/customers', ['first_name' => 'Juan', 'contact_number' => '0917'])
-        ->assertStatus(422)->assertJsonValidationErrors('last_name');
+    $this->actingAs($staff)->postJson('/ajax/staff/customers', ['first_name' => 'Juan'])
+        ->assertStatus(201);
     $this->actingAs($staff)->postJson('/ajax/staff/customers', ['last_name' => 'Cruz', 'contact_number' => '0917'])
         ->assertStatus(422)->assertJsonValidationErrors('first_name');
 });
@@ -78,4 +78,46 @@ it('lists duplicate customers without changing anything', function () {
 
     $this->artisan('customers:duplicates')->expectsOutputToContain('Ana Reyes')->assertSuccessful();
     expect(Customer::count())->toBe(3);
+});
+
+it('creates an inline customer on order submission and rolls back on failure', function () {
+    $staff = staffForNames();
+    $this->actingAs($staff)->postJson('/ajax/staff/attendance/clock-in')->assertOk();
+    $cat = \App\Models\InventoryCategory::create(['name' => 'Detergents', 'slug' => 'detergents']);
+    $item = \App\Models\InventoryItem::create([
+        'inventory_category_id' => $cat->id,
+        'name' => 'Ariel Sachet',
+        'unit' => 'sachet',
+        'unit_price' => 15,
+        'quantity_on_hand' => 10,
+        'reorder_level' => 2,
+        'status' => 'active',
+    ]);
+
+    // Failed submission (cash < total) must not create an orphaned customer.
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
+        'customer_name' => 'Orphan Check',
+        'transaction_type' => 'drop_off',
+        'service_amount' => 0,
+        'items' => [['inventory_item_id' => $item->id, 'quantity' => 1]],
+        'total_amount' => 15,
+        'cash_tendered' => 5,
+    ])->assertStatus(422);
+
+    expect(Customer::query()->where('first_name', 'Orphan Check')->exists())->toBeFalse();
+
+    // Valid inline customer submission creates customer and order, and returns customer on transaction.
+    $res = $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
+        'customer_name' => 'Anne Tanola',
+        'transaction_type' => 'drop_off',
+        'service_amount' => 0,
+        'items' => [['inventory_item_id' => $item->id, 'quantity' => 1]],
+        'total_amount' => 15,
+        'cash_tendered' => 20,
+    ])->assertOk();
+
+    expect($res->json('transaction.customer.name'))->toBe('Anne Tanola');
+    expect(Customer::query()->where('first_name', 'Anne Tanola')->exists())->toBeTrue();
 });

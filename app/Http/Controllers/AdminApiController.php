@@ -30,6 +30,39 @@ use Illuminate\Validation\ValidationException;
 
 class AdminApiController extends Controller
 {
+    public function resolveMachineRequirements(Request $request, LaundryTransaction $transaction): JsonResponse
+    {
+        $data = $request->validate([
+            'requires_washer' => ['required', 'boolean'],
+            'requires_dryer' => ['required', 'boolean'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+        if (trim($data['reason']) === '') {
+            throw ValidationException::withMessages(['reason' => 'Provide a reason for this resolution.']);
+        }
+
+        DB::transaction(function () use ($request, $transaction, $data): void {
+            $order = LaundryTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+            if ($order->transaction_type !== 'drop_off' || ! in_array($order->status, ['pending', 'processing'], true)
+                || $order->requires_washer_snapshot !== null || $order->requires_dryer_snapshot !== null) {
+                throw ValidationException::withMessages(['transaction' => 'This order is not eligible for requirement resolution.']);
+            }
+            $order->requires_washer_snapshot = $data['requires_washer'];
+            $order->requires_dryer_snapshot = $data['requires_dryer'];
+            $order->save();
+            AuditLog::query()->create([
+                'user_id' => $request->user()->id,
+                'user_email' => $request->user()->email,
+                'ip' => $request->ip(),
+                'action' => 'order.machine_requirements_resolved',
+                'context' => ['order_id' => $order->id, 'requires_washer' => (bool) $data['requires_washer'], 'requires_dryer' => (bool) $data['requires_dryer'], 'reason' => trim($data['reason'])],
+                'created_at' => now(),
+            ]);
+        });
+
+        return response()->json(['message' => 'Machine requirements recorded.']);
+    }
+
     protected function staffId(): ?int
     {
         return Staff::query()->where('email', Auth::user()->email)->value('id');
@@ -542,19 +575,7 @@ class AdminApiController extends Controller
                 throw ValidationException::withMessages(['quantity' => "Only {$remaining} left to add from this receipt."]);
             }
 
-            $item = InventoryItem::query()->lockForUpdate()->findOrFail($restock->inventory_item_id);
-            $item->increment('quantity_on_hand', $qty);
-            $item->logMovement($qty, 'Received'.($restock->invoice_number ? ' · invoice '.$restock->invoice_number : ' · delivery #'.$restock->id), $this->staffId());
-            // Stock arrived: staff low-stock reports for this item are resolved.
-            Notification::query()->where('type', 'low_stock')->where('is_read', false)
-                ->where('notifiable_type', InventoryItem::class)->where('notifiable_id', $item->id)
-                ->update(['is_read' => true]);
-            if (($item->status ?? 'active') !== 'active') {
-                $item->update(['status' => 'active']);
-            }
-            $restock->stocked_quantity += $qty;
-            $restock->stocked_at = $restock->stocked_quantity >= $restock->quantity_received ? now() : null;
-            $restock->save();
+            $this->applyRestockToInventory($restock, $qty);
 
             return [$restock->load(['item', 'staff']), $qty];
         });
@@ -620,10 +641,31 @@ class AdminApiController extends Controller
         return response()->json(['orders' => $orders, 'finance' => $finance]);
     }
 
-    /** Records a delivery against an invoice. Inventory is NOT touched until the receipt is added to stock. */
+    /** Applies received stock quantities to inventory atomically inside an active transaction. */
+    private function applyRestockToInventory(InventoryRestock $restock, int $qty): int
+    {
+        $item = InventoryItem::query()->lockForUpdate()->findOrFail($restock->inventory_item_id);
+        $item->increment('quantity_on_hand', $qty);
+        $item->logMovement($qty, 'Received'.($restock->invoice_number ? ' · invoice '.$restock->invoice_number : ' · delivery #'.$restock->id), $this->staffId());
+        // Stock arrived: staff low-stock reports for this item are resolved.
+        Notification::query()->where('type', 'low_stock')->where('is_read', false)
+            ->where('notifiable_type', InventoryItem::class)->where('notifiable_id', $item->id)
+            ->update(['is_read' => true]);
+        if (($item->status ?? 'active') !== 'active') {
+            $item->update(['status' => 'active']);
+        }
+        $restock->stocked_quantity += $qty;
+        $restock->stocked_at = $restock->stocked_quantity >= $restock->quantity_received ? now() : null;
+        $restock->save();
+
+        return $qty;
+    }
+
+    /** Records a delivery and automatically updates inventory quantities atomically. */
     public function storeRestock(Request $request): JsonResponse
     {
         $data = $request->validate([
+            'operation_id' => ['required', 'string', 'min:16', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
             'inventory_item_id' => ['required_without:items', 'nullable', 'integer', 'exists:inventory_items,id'],
             'quantity_received' => ['required_without:items', 'nullable', 'integer', 'min:1'],
             'quantity_invoiced' => ['nullable', 'integer', 'min:0'],
@@ -647,64 +689,145 @@ class AdminApiController extends Controller
             'quantity_invoiced' => $data['quantity_invoiced'] ?? null,
         ]];
 
-        $restocks = DB::transaction(function () use ($data, $lines) {
-            $rows = collect();
-            $receivedOn = $data['restocked_at'] ?? today();
-            $invoiceRef = $data['invoice_number'] ?? null;
+        $operationId = $data['operation_id'];
+        $fingerprint = hash('sha256', json_encode([
+            'lines' => array_map(fn (array $line) => [
+                'inventory_item_id' => (int) $line['inventory_item_id'],
+                'quantity_received' => (int) $line['quantity_received'],
+                'quantity_invoiced' => isset($line['quantity_invoiced']) ? (int) $line['quantity_invoiced'] : null,
+            ], $lines),
+            'supplier' => $data['supplier'] ?? null,
+            'invoice_number' => $data['invoice_number'] ?? null,
+            'invoice_date' => $data['invoice_date'] ?? null,
+            'restocked_at' => $data['restocked_at'] ?? null,
+            'cost' => $data['cost'] ?? null,
+            'notes' => $data['notes'] ?? null,
+        ]));
 
-            foreach ($lines as $index => $line) {
-                $item = InventoryItem::query()->findOrFail($line['inventory_item_id']);
-                $cost = $index === 0 ? ($data['cost'] ?? null) : null;
-                $row = InventoryRestock::query()->create([
-                    'inventory_item_id' => $item->id,
-                    'staff_id' => $this->staffId(),
-                    'quantity_received' => $line['quantity_received'],
-                    'quantity_invoiced' => $line['quantity_invoiced'] ?? $line['quantity_received'],
-                    'supplier' => $data['supplier'] ?? null,
-                    'invoice_number' => $invoiceRef,
-                    'invoice_date' => $data['invoice_date'] ?? $receivedOn,
-                    'cost' => $cost,
-                    'notes' => $data['notes'] ?? null,
-                    'restocked_at' => $receivedOn,
-                ]);
-                $rows->push($row->load(['item', 'staff']));
-
-                if ($cost !== null && (float) $cost > 0) {
-                    $desc = 'Stock receipt: '.$item->name;
-                    if ($invoiceRef) {
-                        $desc .= ' (Invoice '.$invoiceRef.')';
-                    }
-                    FinanceTransaction::query()->create([
-                        'type' => 'expense',
-                        'category' => 'stock',
-                        'inventory_restock_id' => $row->id,
-                        'description' => $desc,
-                        'amount' => $cost,
-                        'staff_id' => $this->staffId(),
-                        'transaction_date' => $receivedOn,
-                        'notes' => trim(($data['supplier'] ?? '').(! empty($data['notes']) ? ' · '.$data['notes'] : '')),
-                    ]);
+        $execute = function () use ($data, $lines): array {
+            $restocks = DB::transaction(function () use ($data, $lines) {
+                $rows = collect();
+                $receivedOn = $data['restocked_at'] ?? today();
+                $invoiceRef = $data['invoice_number'] ?? null;
+                $items = [];
+                $itemIds = collect($lines)->pluck('inventory_item_id')->map(fn ($id) => (int) $id)->unique()->sort()->values();
+                foreach ($itemIds as $itemId) {
+                    $items[$itemId] = InventoryItem::query()->lockForUpdate()->findOrFail($itemId);
                 }
+
+                foreach ($lines as $index => $line) {
+                    $item = $items[(int) $line['inventory_item_id']];
+                    $cost = $index === 0 ? ($data['cost'] ?? null) : null;
+                    $row = InventoryRestock::query()->create([
+                        'inventory_item_id' => $item->id,
+                        'staff_id' => $this->staffId(),
+                        'quantity_received' => $line['quantity_received'],
+                        'quantity_invoiced' => $line['quantity_invoiced'] ?? null,
+                        'supplier' => $data['supplier'] ?? null,
+                        'invoice_number' => $invoiceRef,
+                        'invoice_date' => $data['invoice_date'] ?? null,
+                        'cost' => $cost,
+                        'notes' => $data['notes'] ?? null,
+                        'restocked_at' => $receivedOn,
+                        'stocked_quantity' => 0,
+                    ]);
+
+                    if ($cost !== null && (float) $cost > 0) {
+                        $desc = 'Stock receipt: '.$item->name;
+                        if ($invoiceRef) {
+                            $desc .= ' (Invoice '.$invoiceRef.')';
+                        }
+                        FinanceTransaction::query()->create([
+                            'type' => 'expense',
+                            'category' => 'stock',
+                            'inventory_restock_id' => $row->id,
+                            'description' => $desc,
+                            'amount' => $cost,
+                            'staff_id' => $this->staffId(),
+                            'transaction_date' => $receivedOn,
+                            'notes' => trim(($data['supplier'] ?? '').(! empty($data['notes']) ? ' · '.$data['notes'] : '')),
+                        ]);
+                    }
+
+                    $this->applyRestockToInventory($row, (int) $line['quantity_received']);
+                    $rows->push($row->fresh(['item', 'staff']));
+                }
+
+                return $rows;
+            });
+
+            $this->audit('inventory.receipt_recorded', [
+                'restock_id' => $restocks->first()->id,
+                'item_id' => $restocks->first()->inventory_item_id,
+                'quantity' => $restocks->sum('quantity_received'),
+                'restock_ids' => $restocks->pluck('id')->all(),
+                'item_ids' => $restocks->pluck('inventory_item_id')->all(),
+                'quantities' => $restocks->pluck('quantity_received')->all(),
+                'cost' => $data['cost'] ?? null,
+                'stocked_automatically' => true,
+            ]);
+
+            return [
+                'message' => 'Stock receiving saved and inventory updated automatically.',
+                'restock' => $restocks->first(),
+                'restocks' => $restocks,
+            ];
+        };
+
+        $actorId = (int) $request->user()->id;
+        $replay = function () use ($operationId, $actorId, $fingerprint): ?JsonResponse {
+            $existing = DB::table('receiving_operations')->where('operation_id', $operationId)->first();
+            if (! $existing) {
+                return null;
+            }
+            if ((int) $existing->actor_id !== $actorId) {
+                return response()->json(['message' => 'This stock receiving operation belongs to another user.'], 403);
+            }
+            if (! hash_equals($existing->fingerprint, $fingerprint)) {
+                return response()->json(['message' => 'This stock receiving operation ID was already used with different details.'], 409);
+            }
+            $result = json_decode($existing->result ?? '', true);
+            if (! is_array($result)) {
+                return response()->json(['message' => 'This stock receiving operation requires administrator review.'], 409);
             }
 
-            return $rows;
-        });
+            return response()->json([...$result, 'idempotent_replay' => true]);
+        };
 
-        $this->audit('inventory.receipt_recorded', [
-            'restock_id' => $restocks->first()->id,
-            'item_id' => $restocks->first()->inventory_item_id,
-            'quantity' => $restocks->sum('quantity_received'),
-            'restock_ids' => $restocks->pluck('id')->all(),
-            'item_ids' => $restocks->pluck('inventory_item_id')->all(),
-            'quantities' => $restocks->pluck('quantity_received')->all(),
-            'cost' => $data['cost'] ?? null,
-        ]);
+        if ($response = $replay()) {
+            return $response;
+        }
 
-        return response()->json([
-            'message' => 'Receipt saved. Use "Add to inventory" on it when the stock is put on the shelf.',
-            'restock' => $restocks->first(),
-            'restocks' => $restocks,
-        ], 201);
+        try {
+            $payload = DB::transaction(function () use ($operationId, $actorId, $fingerprint, $execute) {
+                DB::table('receiving_operations')->insert([
+                    'operation_id' => $operationId,
+                    'actor_id' => $actorId,
+                    'fingerprint' => $fingerprint,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                $payload = $execute();
+                DB::table('receiving_operations')->where('operation_id', $operationId)->update([
+                    'result' => json_encode($payload, JSON_THROW_ON_ERROR),
+                    'updated_at' => now(),
+                ]);
+
+                return $payload;
+            });
+        } catch (\Illuminate\Database\QueryException $exception) {
+            $message = $exception->getMessage();
+            if (in_array((string) $exception->getCode(), ['23000', '23505'], true)
+                && str_contains($exception->getSql(), 'receiving_operations')
+                && (str_contains($message, 'receiving_operations.PRIMARY') || str_contains($message, 'receiving_operations.operation_id') || str_contains($message, "for key 'PRIMARY'"))) {
+                if ($response = $replay()) {
+                    return $response;
+                }
+            }
+            throw $exception;
+        }
+
+        return response()->json($payload, 201);
     }
 
     public function storeUser(Request $request): JsonResponse
@@ -792,6 +915,8 @@ class AdminApiController extends Controller
             'base_price' => ['required', 'numeric', 'min:0', 'max:100000'],
             'rate_per_kg' => ['nullable', 'numeric', 'min:0', 'max:10000'],
             'is_active' => ['required', 'boolean'],
+            'requires_washer' => [$service ? 'sometimes' : 'required', 'required_with:requires_dryer', 'boolean'],
+            'requires_dryer' => [$service ? 'sometimes' : 'required', 'required_with:requires_washer', 'boolean'],
         ];
     }
 

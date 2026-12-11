@@ -1,7 +1,7 @@
     /**
  * Transaction module: load details, pricing, payment, receipt
  */
-import { api, esc, money, shopInfo } from './core.js';
+import { api, esc, isUncertainWrite, money, shopInfo } from './core.js';
 import { getSelectedCustomer, customerFullName } from './customers.js';
 
 export function createTransaction(app, { showModal, hideModal, openNotice, loadStaffBootstrap }) {
@@ -91,11 +91,15 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             box.innerHTML = '<p class="dash-empty">No machines set up yet. Ask the admin to add machines.</p>';
             return;
         }
+        const machineInfoLabel = (m) => {
+            const r = m.type === 'washer' ? rateFor(m.size, 'wash') : null;
+            return `${SIZE_LABEL[m.size] || m.size}${r?.capacity_kg ? ` · up to ${Number(r.capacity_kg)} kg` : ' dryer'}`;
+        };
         const tile = (m) => {
             const isFree = m.status === 'available';
             const on = isFree && picked().has(m.id);
             const r = m.type === 'washer' ? rateFor(m.size, 'wash') : null;
-            const info = `${SIZE_LABEL[m.size] || m.size}${r?.capacity_kg ? ` · up to ${Number(r.capacity_kg)} kg` : ' dryer'}`;
+            const info = machineInfoLabel(m);
             const price = m.type === 'washer' ? `${money(r?.price)} per use` : on ? 'Choose billing option below' : 'Price by billing option';
             const state = isFree ? (on ? 'Selected ✓' : 'Tap to add') : m.status.replace(/_/g, ' ');
             const minutes = on && m.type === 'dryer'
@@ -124,19 +128,44 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
 
     const renderDropOffMachinePicker = () => {
         const box = app.querySelector('[data-dropoff-machine-picker]');
+        const card = box?.closest('.machine-plan-card');
         if (!box) return;
+        const opt = app.querySelector('[data-workflow="drop_off"] [data-service-price]')?.selectedOptions?.[0];
+        const hasService = opt && !opt.dataset.none && opt.dataset.requiresWasher !== undefined;
+        const reqWasher = !hasService || opt.dataset.requiresWasher === '1';
+        const reqDryer = !hasService || opt.dataset.requiresDryer === '1';
+
+        planned().forEach((_, id) => {
+            const m = machines().find((entry) => entry.id === id);
+            if (!m || (m.type === 'washer' && !reqWasher) || (m.type === 'dryer' && !reqDryer)) {
+                planned().delete(id);
+            }
+        });
+
+        if (hasService && !reqWasher && !reqDryer) {
+            if (card) card.hidden = true;
+            box.innerHTML = '';
+            return;
+        }
+        if (card) card.hidden = false;
+
         const list = machines();
         if (!list.length) {
             box.innerHTML = '<p class="dash-empty">No machines are set up yet. Add the actual machines before the order is ready.</p>';
             return;
         }
-        box.innerHTML = [['washer', 'Washers'], ['dryer', 'Dryers']]
+        const groups = [];
+        if (reqWasher) groups.push(['washer', 'Washers']);
+        if (reqDryer) groups.push(['dryer', 'Dryers']);
+        box.innerHTML = groups
             .map(([type, label]) => {
                 const rows = list.filter((machine) => machine.type === type).map((machine) => {
                     const selected = planned().has(machine.id);
                     const enabled = machine.status === 'available';
                     const uses = planned().get(machine.id) || 1;
-                    return `<label class="machine-plan-row${selected ? ' is-selected' : ''}${enabled ? '' : ' is-busy'}"><input type="checkbox" data-plan-machine="${machine.id}" ${selected ? 'checked' : ''} ${enabled ? '' : 'disabled'}><span><strong>${esc(machine.name)}</strong><small>${esc(SIZE_LABEL[machine.size] || machine.size)} ${esc(machine.type)}</small></span><input type="number" data-plan-uses="${machine.id}" min="1" max="12" value="${uses}" aria-label="Uses for ${esc(machine.name)}" ${selected && enabled ? '' : 'disabled'}></label>`;
+                    const r = machine.type === 'washer' ? rateFor(machine.size, 'wash') : null;
+                    const info = `${SIZE_LABEL[machine.size] || machine.size}${r?.capacity_kg ? ` · up to ${Number(r.capacity_kg)} kg` : ' dryer'}`;
+                    return `<label class="machine-plan-row${selected ? ' is-selected' : ''}${enabled ? '' : ' is-busy'}"><input type="checkbox" data-plan-machine="${machine.id}" ${selected ? 'checked' : ''} ${enabled ? '' : 'disabled'}><span><strong>${esc(machine.name)}</strong><small>${esc(info)}</small></span><input type="number" data-plan-uses="${machine.id}" min="1" max="12" value="${uses}" aria-label="Uses for ${esc(machine.name)}" ${selected && enabled ? '' : 'disabled'}></label>`;
                 }).join('');
                 return `<div class="machine-plan-group"><h3>${label}</h3>${rows || '<p class="dash-empty">None set up.</p>'}</div>`;
             }).join('');
@@ -153,9 +182,12 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         if (!workflow) return { amount: 0, label: '—', duration: null };
         if (selfService) {
             const lines = pickedLines();
+            const selected = workflow.querySelector('[data-service-price]')?.selectedOptions?.[0];
+            const serviceId = Number(selected?.dataset?.serviceId || 0) || null;
             return {
-                amount: lines.reduce((sum, l) => sum + l.price, 0),
-                label: machineSummaryText(lines) || '—',
+                amount: lines.length ? lines.reduce((sum, l) => sum + l.price, 0) : Number(selected?.value || 0),
+                label: machineSummaryText(lines) || selected?.textContent?.trim() || '—',
+                serviceId,
                 duration: lines.length ? Math.max(...lines.map((l) => l.minutes)) : null,
                 kg: getLoadKg(workflow),
                 machines: lines,
@@ -174,9 +206,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         const addOns = getAddOns();
         const addOnTotal = addOns.reduce((s, i) => s + i.qty * i.price, 0);
         const service = getServiceCharge(workflow, selfService);
-        const hasLaundry = selfService
-            ? (service.machines || []).length > 0
-            : Boolean(service.serviceId);
+        const hasLaundry = Boolean(service.serviceId);
         const hasAddOns = addOnTotal > 0;
         const total = service.amount + addOnTotal;
         return {
@@ -345,8 +375,10 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         const serviceSelect = workflow?.querySelector('[data-service-price]');
         const serviceId = Number(serviceSelect?.selectedOptions?.[0]?.dataset?.serviceId || 0) || null;
         const customer = getSelectedCustomer(app);
+        const quickName = (app.querySelector('[data-quick-customer-name]')?.value || '').trim();
         return {
             customer_id: customer?.id || null,
+            customer_name: customer?.id ? null : quickName || null,
             transaction_type: selfService ? 'self_service' : 'drop_off',
             basket_code: selfService ? null : app.querySelector('[data-basket-tag]')?.value || null,
             service_id: serviceId,
@@ -360,7 +392,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             notes: (app.querySelector('.notes-card textarea')?.value || '').trim(),
             cash_tendered: s.payLater ? null : cash,
             total_amount: s.total,
-            client_token: app._payToken || null,
+            operation_id: app._payToken || null,
         };
     };
 
@@ -392,13 +424,13 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             <div class="receipt-brand"><strong>${esc(shop.name)}</strong><small>${esc(shop.address || shop.tagline)}</small></div>
             <hr>
             <div class="receipt-order"><strong>Order #${s.receiptId ? esc(s.receiptId) : '—'}</strong><span>${esc(when)}</span></div>
-            <div class="receipt-meta-grid"><span>Customer</span><strong>${esc(s.customer || '—')}</strong><span>Cashier</span><strong>${esc(servedBy)}</strong></div>
+            <div class="receipt-meta-grid"><span>Customer</span><strong>${esc(s.customer || '—')}</strong><span>Staff</span><strong>${esc(servedBy)}</strong></div>
             <hr>
             <table class="receipt-lines">${rows.join('')}</table>
             <hr>
             <table class="receipt-totals">
                 <tr class="receipt-grand"><td>Total</td><td>${money(s.total)}</td></tr>
-                ${s.payLater ? '' : `<tr><td>Cash</td><td>${money(s.cashReceived)}</td></tr><tr><td>Change</td><td>${money(s.change)}</td></tr>`}
+                ${s.payLater ? '' : `<tr><td>Cash tendered</td><td>${money(s.cashReceived)}</td></tr><tr><td>Change</td><td>${money(s.change)}</td></tr>`}
             </table>
             <div class="receipt-paid">${s.payLater ? 'UNPAID – pay on release' : 'PAID'}</div>
             ${s.hasLaundry && !s.selfService ? `<div class="receipt-ready"><strong>Ready: ${esc(readyAt.toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }))}</strong><span>Please bring this receipt at pickup and claim within ${shop.claimDays} days.</span></div>` : ''}
@@ -500,7 +532,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         const err = document.querySelector('[data-payment-error]');
         if (err) err.hidden = true;
         setPaymentMode(mode);
-        app._payToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+        if (!app._pendingTxPayload) app._payToken = crypto.randomUUID ? crypto.randomUUID() : `op-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
         const changeEl = document.querySelector('[data-payment-change]');
         if (changeEl) changeEl.textContent = '—';
         showModal('[data-payment-modal]');
@@ -514,14 +546,139 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         }
     };
 
+    const pendingStorageKey = () => {
+        const uid = app._bootstrap?.user?.id;
+        return uid ? `ssk_pending_tx_v1_${uid}` : null;
+    };
+
+    const savePendingTx = (opId, payload, summary) => {
+        const key = pendingStorageKey();
+        if (!key || !opId || !payload) return false;
+        try {
+            const previous = localStorage.getItem(key);
+            if (previous && JSON.parse(previous)?.opId !== opId) return false;
+            const value = JSON.stringify({ opId, payload, summary });
+            localStorage.setItem(key, value);
+            return localStorage.getItem(key) === value;
+        } catch {
+            return false;
+        }
+    };
+
+    const loadPendingTx = () => {
+        const key = pendingStorageKey();
+        if (!key) return null;
+        try {
+            const raw = localStorage.getItem(key);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed?.opId || !parsed?.payload) return null;
+            return parsed;
+        } catch {
+            return null;
+        }
+    };
+
+    const clearPendingTx = () => {
+        const key = pendingStorageKey();
+        if (key) {
+            try {
+                localStorage.removeItem(key);
+            } catch {
+                // Ignore storage errors safely.
+            }
+        }
+        const box = app.querySelector('[data-pending-tx-recovery]');
+        if (box) box.remove();
+    };
+
+    const renderPendingRecovery = () => {
+        const pending = loadPendingTx();
+        if (!pending) return;
+        app._payToken = pending.opId;
+        app._pendingTxOpId = pending.opId;
+        app._pendingTxPayload = pending.payload;
+        app._pendingTxSummary = pending.summary || { total: pending.payload.total_amount || 0, payLater: !!pending.payload.pay_later };
+
+        let box = app.querySelector('[data-pending-tx-recovery]');
+        if (!box) {
+            box = document.createElement('div');
+            box.setAttribute('data-pending-tx-recovery', '');
+            box.className = 'notice is-error';
+            box.style.marginBottom = '0.75rem';
+            const target = app.querySelector('[data-transaction-notice]') || app.querySelector('[data-save]')?.parentElement;
+            if (target?.parentElement) {
+                target.parentElement.insertBefore(box, target);
+            } else {
+                app.prepend(box);
+            }
+        }
+        box.innerHTML = `
+            <span>Unresolved transaction submission detected. Retry with the original ID. If it cannot be resolved, ask an administrator for help.</span>
+            <span style="display:inline-flex;gap:0.5rem;margin-left:0.5rem;">
+                <button type="button" class="btn btn-primary btn-sm" data-retry-pending-tx>Retry Pending</button>
+            </span>
+        `;
+        box.querySelector('[data-retry-pending-tx]')?.addEventListener('click', (e) => {
+            const btn = e.currentTarget;
+            submitNewTransaction(
+                app._pendingTxSummary,
+                Number(app._pendingTxPayload?.cash_tendered || 0),
+                !!app._pendingTxPayload?.pay_later,
+                btn,
+                (msg) => {
+                    const notice = app.querySelector('[data-transaction-notice]');
+                    if (notice) {
+                        notice.textContent = msg;
+                        notice.classList.add('is-error');
+                    }
+                },
+            );
+        });
+    };
+
+    document.addEventListener('staff:bootstrap-loaded', renderPendingRecovery);
+    if (app._bootstrap?.user?.id) {
+        renderPendingRecovery();
+    }
+
+    const ensureOperationId = () => {
+        if (!app._payToken) {
+            app._payToken = crypto.randomUUID ? crypto.randomUUID() : `op-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+        }
+        return app._payToken;
+    };
+
     const submitNewTransaction = async (s, cash, later, control, onError) => {
         if (control) control.disabled = true;
         try {
             s.payLater = later;
-            const result = await api('/ajax/staff/transactions', { method: 'POST', body: JSON.stringify(buildSavePayload(s, cash)) });
+            ensureOperationId();
+            const retrying = app._pendingTxPayload && app._pendingTxOpId === app._payToken;
+            const payload = retrying ? app._pendingTxPayload : buildSavePayload(s, cash);
+            if (retrying) {
+                s = app._pendingTxSummary;
+                cash = Number(payload.cash_tendered || 0);
+                later = !!payload.pay_later;
+            } else {
+                app._pendingTxSummary = JSON.parse(JSON.stringify(s));
+            }
+            app._pendingTxOpId = app._payToken;
+            app._pendingTxPayload = payload;
+            if (!savePendingTx(app._payToken, payload, app._pendingTxSummary)) {
+                onError('Cannot securely save retry information on this device. Check browser storage and try again.');
+                return;
+            }
+            const result = await api('/ajax/staff/transactions', { method: 'POST', body: JSON.stringify(payload) });
+            app._payToken = null;
+            app._pendingTxOpId = null;
+            app._pendingTxPayload = null;
+            app._pendingTxSummary = null;
+            clearPendingTx();
             s.cashReceived = cash;
             s.change = later ? 0 : result.change_given ?? cash - Number(s.total);
             s.receiptId = result.transaction?.id || s.receiptId;
+            s.customer = result.transaction?.customer?.name || result.transaction?.customer?.first_name || s.customer || '';
             s.createdAt = result.transaction?.created_at || new Date().toISOString();
             app._receiptTransactionId = s.receiptId;
             app._receiptTotal = s.total;
@@ -538,12 +695,36 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
                 emailNotice.textContent = '';
                 emailNotice.classList.remove('is-error');
             }
-            showModal('[data-receipt-modal]');
+            const banner = app.querySelector('[data-post-save-banner]');
+            const bannerText = app.querySelector('[data-post-save-text]');
+            if (bannerText) {
+                bannerText.textContent = `Order #${s.receiptId || '—'} · ${s.customer || 'Walk-in'} · ${money(s.total)}`;
+            }
+            if (app._saveToastTimer) {
+                clearTimeout(app._saveToastTimer);
+                app._saveToastTimer = null;
+            }
+            if (banner) {
+                banner.hidden = false;
+                app._saveToastTimer = setTimeout(() => {
+                    banner.hidden = true;
+                    app._saveToastTimer = null;
+                }, 10000);
+            }
             resetTransactionForm();
             if (typeof loadStaffBootstrap === 'function') loadStaffBootstrap();
         } catch (err) {
-            app._payToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
-            onError(err.message || 'Could not save transaction.');
+            if (err?.status === 409) {
+                onError(err.message || 'This transaction conflicts with an earlier submission. Ask an administrator to review it.');
+            } else if (err?.status === 422) {
+                app._pendingTxPayload = null;
+                app._pendingTxSummary = null;
+                clearPendingTx();
+                onError(err.message || 'Could not save transaction.');
+            } else {
+                renderPendingRecovery();
+                onError(err.message || 'Network or server error. Your submission was preserved; click Save to retry safely.');
+            }
         } finally {
             if (control) control.disabled = false;
         }
@@ -556,15 +737,32 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         const due = payDue();
         if (Number.isNaN(cash) || cash + 1e-9 < due) return recalcPaymentChange();
         const confirmBtn = document.querySelector('[data-confirm-payment]');
+        if (confirmBtn?.disabled) return;
+        const paymentModal = document.querySelector('[data-payment-modal]');
+        const closeButtons = paymentModal?.querySelectorAll('[data-close-payment]') || [];
+        let uncertain = false;
         if (confirmBtn) confirmBtn.disabled = true;
+        if (paymentModal) {
+            paymentModal.dataset.requestPending = 'true';
+            paymentModal.setAttribute('aria-busy', 'true');
+            closeButtons.forEach((button) => { button.disabled = true; });
+        }
         try {
             const r = await api(`/ajax/staff/transactions/${app._claim.id}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'claimed', cash_tendered: cash }) });
+            if (paymentModal) delete paymentModal.dataset.requestPending;
             hideModal('[data-payment-modal]');
             openNotice('Paid and released', `Order #${app._claim.id} is paid. Change ${money(r.change_given ?? cash - due)}.`, 'success');
             if (typeof loadStaffBootstrap === 'function') loadStaffBootstrap();
         } catch (err) {
-            showPayError(err.message || 'Could not release this order.');
-            if (confirmBtn) confirmBtn.disabled = false;
+            uncertain = isUncertainWrite(err);
+            showPayError(uncertain ? 'Could not confirm this payment. Check the order in another tab or ask an administrator before trying again.' : (err.message || 'Could not release this order.'));
+        } finally {
+            if (paymentModal) {
+                if (!uncertain) delete paymentModal.dataset.requestPending;
+                paymentModal.removeAttribute('aria-busy');
+                closeButtons.forEach((button) => { button.disabled = uncertain; });
+            }
+            if (confirmBtn) confirmBtn.disabled = uncertain;
         }
     };
 
@@ -592,10 +790,18 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
     const handleSaveClick = () => {
         const notice = app.querySelector('[data-save-notice]');
         const customer = getSelectedCustomer(app);
+        const quickName = (app.querySelector('[data-quick-customer-name]')?.value || '').trim();
         const s = app._lastSummary;
-        if (!customer || !customer.id) {
+        const selectedService = activeWorkflow()?.querySelector('[data-service-price]')?.selectedOptions?.[0];
+        const selectedTypes = new Set((s?.selfService ? s.machines : s?.plannedMachines || []).map((machine) => machine.type));
+        if ((s?.selfService && !selectedService?.dataset?.serviceId) || (selectedService?.dataset?.requiresWasher === '1' && !selectedTypes.has('washer')) || (selectedService?.dataset?.requiresDryer === '1' && !selectedTypes.has('dryer'))) {
+            if (notice) notice.textContent = 'Choose a configured service and select its required washer or dryer.';
+            notice?.classList.add('is-error');
+            return;
+        }
+        if ((!customer || !customer.id) && !quickName) {
             if (notice) {
-                notice.textContent = 'Select a customer first (Manage Customer → Do Laundry).';
+                notice.textContent = 'Enter a customer name or select a customer first.';
                 notice.classList.add('is-error');
             }
             return;
@@ -605,13 +811,6 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
                 notice.textContent = isSelfService()
                     ? 'Pick a machine or add snacks before saving.'
                     : 'Choose a service or add snacks before saving.';
-                notice.classList.add('is-error');
-            }
-            return;
-        }
-        if (s.selfService && !s.machines.length) {
-            if (notice) {
-                notice.textContent = 'Pick at least one washer or dryer.';
                 notice.classList.add('is-error');
             }
             return;
@@ -629,7 +828,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             }
             return;
         }
-        app._payToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+        ensureOperationId();
         submitNewTransaction(s, cash, later, app.querySelector('[data-save]'), (message) => {
             if (notice) {
                 notice.textContent = message;
@@ -790,6 +989,19 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             return true;
         }
 
+        if (t.closest('[data-open-saved-receipt]')) {
+            showModal('[data-receipt-modal]');
+            return true;
+        }
+        if (t.closest('[data-dismiss-saved-banner]')) {
+            const banner = app.querySelector('[data-post-save-banner]');
+            if (banner) banner.hidden = true;
+            if (app._saveToastTimer) {
+                clearTimeout(app._saveToastTimer);
+                app._saveToastTimer = null;
+            }
+            return true;
+        }
         if (t.closest('[data-close-receipt]')) {
             e.preventDefault();
             hideModal('[data-receipt-modal]');
@@ -831,6 +1043,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             t.matches('[data-load-kg]') ||
             t.matches('[data-service-price]')
         ) {
+            if (t.matches('[data-service-price]')) renderDropOffMachinePicker();
             update();
             return true;
         }

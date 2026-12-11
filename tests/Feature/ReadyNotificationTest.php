@@ -15,10 +15,13 @@ function processingOrder(array $customer): LaundryTransaction
 {
     $c = Customer::create($customer);
 
-    return LaundryTransaction::create([
+    $order = LaundryTransaction::create([
         'customer_id' => $c->id, 'transaction_type' => 'drop_off', 'status' => 'processing',
         'payment_status' => 'paid', 'subtotal' => 50, 'total_amount' => 50,
     ]);
+    $order->forceFill(['requires_washer_snapshot' => false, 'requires_dryer_snapshot' => false])->save();
+
+    return $order;
 }
 
 function markReady(LaundryTransaction $order)

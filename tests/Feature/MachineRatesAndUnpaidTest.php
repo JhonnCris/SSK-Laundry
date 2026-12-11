@@ -24,14 +24,15 @@ it('bills several machines at their size rates without creating a progress workf
     $w2 = makeMachine('Washer 2', 'washer', 'giant');
     $d1 = makeMachine('Dryer 1', 'dryer', 'titan');
     $serviceName = 'Wash with Dry';
+    Service::where('name', $serviceName)->update(['requires_washer' => true, 'requires_dryer' => true]);
 
     // titan wash 110 + giant wash 65 + titan dry 30 min 90 = 265
     $payload = [
-        'customer_id' => $customer->id, 'transaction_type' => 'self_service',
+        'customer_id' => $customer->id, 'transaction_type' => 'self_service', 'service_id' => Service::where('name', 'Wash with Dry')->value('id'),
         'machines' => [['machine_id' => $w1], ['machine_id' => $w2], ['machine_id' => $d1, 'minutes' => 30]],
         'service_amount' => 265, 'total_amount' => 265, 'cash_tendered' => 300,
     ];
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk();
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload + ['operation_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 
     $order = LaundryTransaction::first();
     expect($order->machine_summary)->toBe('2 washers · 1 dryer')
@@ -45,24 +46,26 @@ it('rejects a wrong machine charge and an invalid dryer time', function () {
     $staff = User::factory()->create(['role' => 'staff']);
     $customer = Customer::create(['name' => 'Checker', 'contact_number' => '0912']);
     $dryer = makeMachine('Dryer 1', 'dryer', 'giant');
+    Service::where('name', 'Dry Only')->update(['requires_washer' => false, 'requires_dryer' => true]);
 
-    $base = ['customer_id' => $customer->id, 'transaction_type' => 'self_service', 'cash_tendered' => 500];
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $base + ['machines' => [['machine_id' => $dryer, 'minutes' => 25]], 'service_amount' => 50, 'total_amount' => 50])->assertStatus(422);
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $base + ['machines' => [['machine_id' => $dryer, 'minutes' => 20]], 'service_amount' => 1, 'total_amount' => 1])->assertStatus(422);
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $base + ['machines' => [], 'service_amount' => 0, 'total_amount' => 0])->assertStatus(422);
+    $base = ['customer_id' => $customer->id, 'transaction_type' => 'self_service', 'service_id' => Service::where('name', 'Dry Only')->value('id'), 'cash_tendered' => 500];
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $base + ['operation_id' => (string) \Illuminate\Support\Str::uuid(), 'machines' => [['machine_id' => $dryer, 'minutes' => 25]], 'service_amount' => 50, 'total_amount' => 50])->assertStatus(422);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $base + ['operation_id' => (string) \Illuminate\Support\Str::uuid(), 'machines' => [['machine_id' => $dryer, 'minutes' => 20]], 'service_amount' => 1, 'total_amount' => 1])->assertStatus(422);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $base + ['operation_id' => (string) \Illuminate\Support\Str::uuid(), 'machines' => [], 'service_amount' => 0, 'total_amount' => 0])->assertStatus(422);
 
     $ok = $base + ['machines' => [['machine_id' => $dryer, 'minutes' => 20]], 'service_amount' => 50, 'total_amount' => 50];
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $ok)->assertOk();
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $ok)->assertOk();
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $ok + ['operation_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $ok + ['operation_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 });
 
 it('accepts drop-off laundry unpaid and takes the payment on release', function () {
     $staff = User::factory()->create(['role' => 'staff']);
     $customer = Customer::create(['name' => 'Pay Later', 'contact_number' => '0913']);
-    $service = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true]);
+    $service = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true, 'requires_washer' => true, 'requires_dryer' => false]);
     $washer = makeMachine('Drop-off Washer', 'washer', 'giant');
 
     $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
         'customer_id' => $customer->id, 'transaction_type' => 'drop_off', 'service_id' => $service->id,
         'machines' => [['machine_id' => $washer, 'uses' => 1]],
         'service_amount' => 100, 'total_amount' => 100, 'pay_later' => true,
@@ -84,11 +87,12 @@ it('accepts drop-off laundry unpaid and takes the payment on release', function 
 it('stores drop-off machine plans at creation without decrementing maintenance', function () {
     $staff = User::factory()->create(['role' => 'staff']);
     $customer = Customer::create(['name' => 'Machine Plan', 'contact_number' => '09131']);
-    $service = Service::create(['name' => 'Fold', 'base_price' => 80, 'is_active' => true]);
+    $service = Service::create(['name' => 'Fold', 'base_price' => 80, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false]);
     $washer = makeMachine('Planned Washer', 'washer', 'titan');
     $remainingBefore = (int) DB::table('machines')->where('id', $washer)->value('remaining_maintenance_uses');
 
     $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
         'customer_id' => $customer->id,
         'transaction_type' => 'drop_off',
         'service_id' => $service->id,
@@ -110,6 +114,7 @@ it('only lets drop-off laundry be paid later', function () {
     $washer = makeMachine('Washer 1', 'washer', 'giant');
 
     $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
         'customer_id' => $customer->id, 'transaction_type' => 'self_service', 'machines' => [['machine_id' => $washer]],
         'service_amount' => 65, 'total_amount' => 65, 'pay_later' => true,
     ])->assertStatus(422);

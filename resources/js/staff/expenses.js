@@ -1,4 +1,4 @@
-import { api } from './core.js';
+import { api, isUncertainWrite, toast } from './core.js';
 
 export function loadStaffBillOptions(app) {
     return api('/ajax/staff/bill-payment-options').then((result) => {
@@ -9,8 +9,10 @@ export function loadStaffBillOptions(app) {
 }
 
 export function handleStaffExpenseClick(target, event, ctx) {
-    if (!target.closest('[data-save-staff-expense]')) return false;
+    const saveButton = target.closest('[data-save-staff-expense]');
+    if (!saveButton) return false;
     event.preventDefault();
+    if (saveButton.disabled) return true;
     const app = ctx.app;
     const value = (selector) => app.querySelector(selector)?.value.trim() || '';
     const error = app.querySelector('[data-staff-expense-error]');
@@ -30,13 +32,25 @@ export function handleStaffExpenseClick(target, event, ctx) {
         return true;
     }
     const url = mode === 'bill' ? `/ajax/staff/bill-statements/${billId}/payments` : '/ajax/staff/expenses';
+    let uncertain = false;
+    saveButton.disabled = true;
     api(url, { method: 'POST', body: JSON.stringify(body) })
         .then((result) => {
             error.hidden = true;
-            ctx.openNotice('Expense recorded', result.message, 'success');
+            toast(result.message || 'Expense recorded.', 'success');
             ['[data-staff-expense-description]', '[data-staff-expense-amount]', '[data-staff-expense-reference]'].forEach((selector) => { app.querySelector(selector).value = ''; });
+            if (mode === 'bill') return loadStaffBillOptions(app).catch(() => {
+                uncertain = true;
+                error.hidden = false;
+                error.textContent = 'Expense saved, but bill options could not be refreshed. Refresh the page before recording another payment.';
+            });
         })
-        .catch((exception) => { error.hidden = false; error.textContent = exception.message; });
+        .catch((exception) => {
+            uncertain = isUncertainWrite(exception);
+            error.hidden = false;
+            error.textContent = uncertain ? 'Could not confirm this expense. Check the expense log or ask an administrator before trying again.' : exception.message;
+        })
+        .finally(() => { saveButton.disabled = uncertain; });
     return true;
 }
 

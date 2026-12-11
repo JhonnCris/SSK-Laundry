@@ -811,6 +811,7 @@
 [data-workflow] .form-grid.field-align > .field > select {
     appearance: auto;
     padding-right: 28px;
+    line-height: 1.35;
 }
 [data-workflow] .form-grid.field-align > .field > .qty-field {
     height: 42px;
@@ -894,33 +895,70 @@
     background: var(--staff-input-bg);
     color: var(--staff-input-text);
 }
-.dash-kpis .kpi-card {
-    cursor: pointer;
-    pointer-events: auto;
+[data-panel="dashboard"] .dash-kpis {
+    gap: 14px;
+    margin-bottom: 14px;
+}
+[data-panel="dashboard"] .dash-kpis-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+[data-panel="dashboard"] .dash-kpis-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 1100px) {
+    [data-panel="dashboard"] .dash-kpis-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 640px) {
+    [data-panel="dashboard"] .dash-kpis-2 {
+        grid-template-columns: 1fr;
+    }
+}
+[data-panel="dashboard"] .dash-kpis .kpi-card {
+    padding: 14px 16px;
+    gap: 4px;
+    background: var(--staff-card-bg, #FFFFFF);
+    border: 1px solid var(--staff-border, #E0E5DF);
+    border-radius: 12px;
     position: relative;
     z-index: 1;
     transition: box-shadow 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
-    border: 2px solid transparent;
-    border-radius: 14px;
 }
-.dash-kpis .kpi-card:hover {
-    box-shadow: 0 4px 16px rgba(8, 55, 42, 0.12);
+[data-panel="dashboard"] .dash-kpis .kpi-card strong {
+    font-size: 22px;
+    line-height: 1.2;
+}
+[data-panel="dashboard"] .dash-kpis .kpi-card small {
+    font-size: 12px;
+    color: var(--staff-muted, #55665D);
+}
+[data-panel="dashboard"] .dash-kpis .kpi-card:not([role="button"]) {
+    cursor: default;
+}
+.dash-kpis .kpi-card[role="button"] {
+    cursor: pointer;
+    user-select: none;
+    padding-right: 34px;
+}
+.dash-kpis .kpi-card[role="button"]:hover {
+    box-shadow: 0 4px 14px rgba(32, 77, 59, 0.10);
     transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--staff-accent, #204D3B) 35%, var(--staff-border, #E0E5DF));
 }
 .dash-kpis .kpi-card.is-active {
-    border-color: var(--staff-primary, #1a4d3e);
-    box-shadow: 0 2px 10px rgba(26, 77, 62, 0.15);
+    border: 2px solid var(--staff-accent, #204D3B);
+    box-shadow: 0 2px 10px rgba(32, 77, 59, 0.12);
 }
-.dash-kpis .kpi-card::after {
-    content: "Click for details";
-    display: block;
-    margin-top: 6px;
-    font-size: 10px;
+.dash-kpis .kpi-card[role="button"]::after {
+    content: "›";
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    font-size: 18px;
+    line-height: 1;
     font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--staff-muted);
-    opacity: 0.75;
+    color: var(--staff-muted, #55665D);
 }
 .dash-panels {
     display: grid;
@@ -2421,6 +2459,7 @@ button.outline-action:hover,
 }
 .help-fab:hover { transform: scale(1.08); }
 .help-fab:focus-visible { outline: 3px solid #f2c94c; outline-offset: 3px; }
+.staff-workspace { padding-bottom: 84px; }
 .profile-modal.help-modal {
     width: min(720px, calc(100vw - 32px));
     max-width: 720px;
@@ -2995,6 +3034,235 @@ button.outline-action:hover,
     .action-btn-secondary,
     .outline-action,
     .modal-close {
+        min-height: 44px;
+    }
+}
+
+/* Simplified logbook layout for older, less tech-savvy staff */
+.transaction-layout.logbook-layout {
+    grid-template-columns: 1fr;
+    max-width: 780px;
+    gap: 16px;
+}
+.transaction-layout.logbook-layout .transaction-summary {
+    position: static;
+}
+.transaction-layout.logbook-layout .field-label,
+.transaction-layout.logbook-layout input,
+.transaction-layout.logbook-layout select {
+    font-size: 16px;
+    min-height: 46px;
+}
+.transaction-layout.logbook-layout select {
+    height: auto;
+    line-height: 1.35;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.transaction-layout.logbook-layout .save-button {
+    min-height: 40px;
+    width: auto;
+    padding: 0 16px;
+    font-size: 15px;
+    color: #fff;
+}
+.transaction-layout.logbook-layout .summary-card .save-button {
+    background: #dff7f1;
+    color: #12392e;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.transaction-layout.logbook-layout .summary-card .save-button:not(:disabled):hover {
+    background: #c9efe5;
+}
+.transaction-layout.logbook-layout .customer-context-empty {
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+.post-save-toast {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border: 1px solid #1f5f46;
+    border-radius: 10px;
+    background: #eef7f2;
+    color: #0b3b28;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.post-save-toast[hidden] { display: none; }
+.post-save-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #1f5f46;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+.post-save-copy {
+    flex: 1 1 200px;
+    display: grid;
+    gap: 2px;
+    font-size: 15px;
+}
+.post-save-dismiss {
+    background: transparent;
+    border: 0;
+    color: #0b3b28;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px 8px;
+}
+
+/* Simplified Receive stock modal */
+.receive-modal {
+    max-height: 90vh;
+    overflow-y: auto;
+}
+.po-add-btn {
+    margin: 8px 0 14px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #064331;
+}
+.po-total-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 0;
+    border-top: 1px solid #d9dfd9;
+    font-size: 18px;
+    font-weight: 700;
+    color: #0b3b28;
+}
+.po-optional-details {
+    margin: 8px 0 16px;
+    border: 1px solid #d9dfd9;
+    border-radius: 10px;
+    background: #f4f7f5;
+    padding: 10px 14px;
+}
+.po-optional-details summary {
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 600;
+    color: #0b3b28;
+}
+.po-optional-details summary small {
+    font-weight: 400;
+    color: #5a6b63;
+}
+.receive-modal .save-button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Shared action dialogs: readable controls and a footer that scrolls with the form. */
+.profile-modal.admin-modal:not(.receive-modal),
+.profile-modal.action-modal:not(.receive-modal):not(.history-modal) {
+    width: min(560px, calc(100vw - 32px));
+    max-width: 560px;
+    max-height: min(90dvh, 760px);
+}
+.profile-modal.action-modal > h2,
+.profile-modal.admin-modal > h2 {
+    padding-right: 42px;
+}
+.profile-modal .modal-close {
+    min-width: 46px;
+    min-height: 46px;
+    right: 8px;
+    top: 8px;
+}
+.profile-modal .modal-field,
+.profile-modal.admin-modal.receive-modal .modal-field {
+    font-size: 15px;
+}
+.profile-modal .modal-field input:not([type="checkbox"]):not([type="radio"]),
+.profile-modal .modal-field select,
+.profile-modal .modal-field textarea,
+.profile-modal.admin-modal.receive-modal .modal-field input,
+.profile-modal.admin-modal.receive-modal .modal-field select {
+    min-height: 46px;
+    font-size: 16px;
+}
+.profile-modal.admin-modal .modal-actions,
+.profile-modal.admin-modal.receive-modal > .modal-actions {
+    position: static;
+}
+.profile-modal .modal-actions button {
+    min-height: 40px;
+}
+.profile-modal :is(input, select, textarea):focus-visible {
+    outline: 3px solid var(--staff-focus);
+    outline-offset: 2px;
+}
+[data-panel="bills"] :is(.bill-row, .exp-row, .tpl-row) .user-actions,
+[data-panel="manage-inventory"] .user-actions {
+    flex-wrap: wrap;
+}
+[data-panel="bills"] :is(.bill-row, .exp-row, .tpl-row) .user-actions button,
+[data-panel="manage-inventory"] .user-actions button {
+    min-height: 32px;
+    padding: 4px 12px !important;
+    font-size: 14px !important;
+}
+@media (max-width: 420px) {
+    .profile-modal .modal-actions {
+        flex-wrap: wrap;
+    }
+    .profile-modal .modal-actions button {
+        flex: 1 1 130px;
+    }
+}
+
+/* Compact action hierarchy; retain larger input and close-button targets. */
+button.action-btn-primary,
+.action-btn-primary {
+    min-height: 40px;
+    padding: 0 16px !important;
+    border-radius: 8px !important;
+}
+button.action-btn-secondary,
+.action-btn-secondary,
+button.outline-action,
+.outline-action {
+    min-height: 36px;
+    padding: 0 12px !important;
+    border-radius: 8px !important;
+}
+.profile-modal .modal-actions button,
+.profile-modal.admin-modal.receive-modal > .modal-actions :is(.save-button, .text-button) {
+    min-height: 40px;
+    padding: 0 16px;
+    min-width: 0;
+    width: auto;
+    font-size: 14px;
+}
+.order-row :is(.user-actions, .customer-actions) button,
+[data-panel="queue"] .queue-action-btn,
+[data-panel="bills"] :is(.bill-row, .exp-row, .tpl-row) .user-actions button,
+[data-panel="manage-inventory"] .user-actions button {
+    min-height: 32px;
+    padding: 4px 12px !important;
+    font-size: 14px !important;
+}
+@media (max-width: 520px), (pointer: coarse) {
+    .action-btn-primary,
+    .order-row :is(.user-actions, .customer-actions) button.action-btn-primary,
+    .transaction-layout.logbook-layout .save-button,
+    .profile-modal .modal-actions button,
+    .profile-modal.admin-modal.receive-modal > .modal-actions :is(.save-button, .text-button) {
         min-height: 44px;
     }
 }

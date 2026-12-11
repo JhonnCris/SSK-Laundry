@@ -9,15 +9,15 @@
 :root {
     --text-scale: 1;
 
-    --staff-bg: #f6f1d5;
-    --staff-text: #143529;
-    --staff-muted: #718278;
-    --staff-accent: #064331;
+    --staff-bg: #F6F5EF;
+    --staff-text: #24332B;
+    --staff-muted: #55665D;
+    --staff-accent: #204D3B;
     --staff-sidebar-bg: #064331;
     --staff-sidebar-text: #f9f7df;
-    --staff-card-bg: #fffef9;
+    --staff-card-bg: #FFFFFF;
     --staff-card-shadow: 0 2px 0 rgba(8, 55, 42, .04);
-    --staff-border: #edf0e8;
+    --staff-border: #E0E5DF;
     --staff-input-border: #b6c1b8;
     --staff-input-bg: #ffffff;
     --staff-input-text: #173529;

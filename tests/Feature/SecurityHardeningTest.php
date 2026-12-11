@@ -7,6 +7,7 @@ use App\Models\LaundryTransaction;
 use App\Models\Service;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemonstrationSeeder;
 use Database\Seeders\SeptemberWorkbookCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -28,11 +29,15 @@ function snackItem(int $quantity): int
 function purchasePayload(int $itemId, int $qty, array $extra = []): array
 {
     $customer = Customer::create(['name' => 'Buyer', 'contact_number' => '0900']);
+    if (! isset($extra['service_id']) && (isset($extra['garments']) || isset($extra['detergent_item_id']))) {
+        $extra['service_id'] = Service::firstOrCreate(['name' => 'Test non-machine service'], ['base_price' => 0, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false])->id;
+    }
 
     return array_merge([
         'customer_id' => $customer->id,
         'transaction_type' => 'drop_off',
         'service_amount' => 0,
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
         'items' => [['inventory_item_id' => $itemId, 'quantity' => $qty]],
         'total_amount' => 10 * $qty,
         'cash_tendered' => 1000,
@@ -43,6 +48,20 @@ function staffUser(): User
 {
     return User::factory()->create(['role' => 'staff']);
 }
+
+it('rolls back a sale and its stock deduction when recording the payment fails', function () {
+    $itemId = snackItem(5);
+    $payload = purchasePayload($itemId, 2);
+    \App\Models\FinanceTransaction::creating(fn () => throw new RuntimeException('Payment write failed'));
+    try {
+        $this->actingAs(staffUser())->postJson('/ajax/staff/transactions', $payload)->assertStatus(500);
+        expect(LaundryTransaction::count())->toBe(0)
+            ->and((int) DB::table('inventory_items')->where('id', $itemId)->value('quantity_on_hand'))->toBe(5)
+            ->and(\App\Models\FinanceTransaction::count())->toBe(0);
+    } finally {
+        \App\Models\FinanceTransaction::flushEventListeners();
+    }
+});
 
 it('sends security headers', function () {
     $this->get('/login')
@@ -152,7 +171,7 @@ it('records supot with a laundry service in one paid transaction', function () {
         'quantity_on_hand' => 5,
         'low_stock_threshold' => 1,
     ]);
-    $service = Service::query()->create(['name' => 'Drop-off test', 'base_price' => 30, 'is_active' => true]);
+    $service = Service::query()->create(['name' => 'Drop-off test', 'base_price' => 30, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false]);
     $payload = purchasePayload($item->id, 2, [
         'service_id' => $service->id,
         'service_amount' => 30,
@@ -226,15 +245,16 @@ it('rejects oversized quantities', function () {
         ->assertStatus(422);
 });
 
-it('rejects the same payment token submitted twice', function () {
+it('returns the original transaction when the same operation id and payload are replayed', function () {
     $itemId = snackItem(10);
-    $payload = purchasePayload($itemId, 1, ['client_token' => 'abc-123']);
+    $payload = purchasePayload($itemId, 1, ['operation_id' => (string) \Illuminate\Support\Str::uuid()]);
     $user = staffUser();
 
-    $this->actingAs($user)->postJson('/ajax/staff/transactions', $payload)->assertOk();
-    $this->actingAs($user)->postJson('/ajax/staff/transactions', $payload)->assertStatus(409);
+    $first = $this->actingAs($user)->postJson('/ajax/staff/transactions', $payload)->assertOk();
+    $second = $this->actingAs($user)->postJson('/ajax/staff/transactions', $payload)->assertOk();
 
-    expect(LaundryTransaction::count())->toBe(1);
+    expect($second->json('transaction.id'))->toBe($first->json('transaction.id'))
+        ->and(LaundryTransaction::count())->toBe(1);
 });
 
 it('enforces order status transitions and keeps cancellation off the status endpoint', function () {
@@ -265,16 +285,51 @@ it('creates admin-made users as verified with the chosen role', function () {
     expect($created->role)->toBe('staff')->and($created->email_verified_at)->not->toBeNull();
 });
 
-it('seeds accounts without the well-known password', function () {
+it('initializes reference categories without creating accounts or overwriting inventory', function () {
+    $itemId = snackItem(7);
+    $before = DB::table('inventory_items')->where('id', $itemId)->first();
     $this->seed(DatabaseSeeder::class);
+    $this->seed(DatabaseSeeder::class);
+    expect(DB::table('inventory_items')->where('id', $itemId)->first())->toEqual($before)
+        ->and(User::count())->toBe(0)
+        ->and(LaundryTransaction::count())->toBe(0)
+        ->and(DB::table('inventory_categories')->where('name', 'Snack/Drink')->count())->toBe(1);
+});
+
+it('blocks the catalog migration before it can modify matching inventory', function () {
+    $migration = require database_path('migrations/2026_11_01_142530_sync_laundry_supply_inventory_catalog.php');
+    $event = new \Illuminate\Database\Events\MigrationStarted($migration, 'up');
+    DB::table('inventory_items')->delete();
+    event($event);
+    $category = InventoryCategory::query()->firstOrCreate(['name' => 'Detergent']);
+    $item = InventoryItem::create(['inventory_category_id' => $category->id, 'name' => 'Ariel', 'unit' => 'sachet', 'unit_price' => 37, 'quantity_on_hand' => 8, 'low_stock_threshold' => 1, 'status' => 'archived']);
+    try {
+        event($event);
+        $this->fail('The migration should have been blocked.');
+    } catch (RuntimeException $exception) {
+        expect($exception->getMessage())->toContain('Catalog migration blocked');
+    }
+    expect((float) $item->fresh()->unit_price)->toBe(37.0)->and($item->fresh()->status)->toBe('archived');
+});
+
+it('runs schema-only service requirement migration idempotently without overwriting configurations', function () {
+    $service = Service::query()->where('name', 'Wash Only')->firstOrFail();
+    $service->forceFill(['requires_washer' => false, 'requires_dryer' => true])->save();
+    $migration = require database_path('migrations/2026_12_10_000001_add_machine_requirement_snapshots.php');
+    $migration->up();
+    expect($service->fresh()->requires_washer)->toBeFalse()->and($service->fresh()->requires_dryer)->toBeTrue();
+});
+
+it('seeds accounts without the well-known password', function () {
+    $this->seed(DemonstrationSeeder::class);
 
     $admin = User::where('email', 'admin@ssklabadami.test')->first();
     expect(Hash::check('password', $admin->password))->toBeFalse();
 });
 
-it('lets the cashier retry with the same token after a failed (unsaved) payment', function () {
+it('lets the cashier retry with the same operation id after a failed (unsaved) payment', function () {
     $itemId = snackItem(2);
-    $payload = purchasePayload($itemId, 5, ['client_token' => 'retry-1']);
+    $payload = purchasePayload($itemId, 5, ['operation_id' => (string) \Illuminate\Support\Str::uuid()]);
     $user = staffUser();
 
     $this->actingAs($user)->postJson('/ajax/staff/transactions', $payload)->assertStatus(422);
@@ -302,7 +357,7 @@ it('shows which customer holds a basket and refuses to hand it out twice', funct
 
 it('allows a drop-off laundry order without a basket', function () {
     $itemId = snackItem(5);
-    $service = Service::query()->create(['name' => 'Optional basket wash', 'base_price' => 30, 'is_active' => true]);
+    $service = Service::query()->create(['name' => 'Optional basket wash', 'base_price' => 30, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false]);
     $payload = purchasePayload($itemId, 1, [
         'service_id' => $service->id,
         'service_amount' => 30,
@@ -320,7 +375,7 @@ it('allows a drop-off laundry order without a basket', function () {
 
 it('rejects invalid or unavailable optional basket selections', function () {
     $itemId = snackItem(5);
-    $service = Service::query()->create(['name' => 'Optional basket validation', 'base_price' => 30, 'is_active' => true]);
+    $service = Service::query()->create(['name' => 'Optional basket validation', 'base_price' => 30, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false]);
     $payload = purchasePayload($itemId, 1, [
         'service_id' => $service->id,
         'service_amount' => 30,

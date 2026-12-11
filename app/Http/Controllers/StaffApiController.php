@@ -74,7 +74,7 @@ class StaffApiController extends Controller
         $staffId = $this->staffId();
 
         $garments = GarmentType::query()->orderBy('name')->get(['id', 'name', 'is_custom']);
-        $services = Service::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'base_price', 'rate_per_kg']);
+        $services = Service::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'base_price', 'rate_per_kg', 'requires_washer', 'requires_dryer']);
         // Machines remain a configurable self-service price list. They are not an
         // operational tracking board, so no current order, timer, or progress data is exposed.
         $machines = Machine::query()->orderBy('name')->get(['id', 'name', 'type', 'size', 'status', 'lifetime_usage_count', 'remaining_maintenance_uses']);
@@ -180,6 +180,7 @@ class StaffApiController extends Controller
 
         return response()->json([
             'user' => [
+                'id' => Auth::id(),
                 'name' => Auth::user()->name,
                 'email' => Auth::user()->email,
                 'role' => Auth::user()->role ?? 'staff',
@@ -223,18 +224,19 @@ class StaffApiController extends Controller
         }
 
         $data = $request->validate([
-            'customer_id' => ['required', 'integer', 'exists:customers,id'],
+            'customer_id' => ['nullable', 'integer'],
+            'customer_name' => ['required_without:customer_id', 'nullable', 'string', 'max:120'],
             'transaction_type' => ['required', Rule::in(['drop_off', 'self_service'])],
             'basket_code' => ['nullable', 'string', 'max:20'],
-            'service_id' => ['nullable', 'integer', 'exists:services,id'],
+            'service_id' => ['nullable', 'integer'],
             'service_amount' => ['required', 'numeric', 'min:0', 'max:100000'],
             'machines' => ['nullable', 'array', 'max:20'],
-            'machines.*.machine_id' => ['required', 'integer', 'distinct', 'exists:machines,id'],
+            'machines.*.machine_id' => ['required', 'integer', 'distinct'],
             'machines.*.minutes' => ['nullable', 'integer', 'min:0', 'max:240'],
             'machines.*.uses' => ['nullable', 'integer', 'min:1', 'max:12'],
             'pay_later' => ['nullable', 'boolean'],
             'load_weight_kg' => ['nullable', 'numeric', 'min:0', 'max:50'],
-            'detergent_item_id' => ['nullable', 'integer', 'exists:inventory_items,id'],
+            'detergent_item_id' => ['nullable', 'integer'],
             'detergent_quantity' => ['nullable', 'integer', 'min:0', 'max:99'],
             'garments' => ['nullable', 'array'],
             'garments.*.name' => ['required_with:garments', 'string', 'max:80'],
@@ -243,18 +245,13 @@ class StaffApiController extends Controller
             'items.*.inventory_item_id' => [
                 'required_with:items',
                 'integer',
-                Rule::exists('inventory_items', 'id')->where('status', 'active'),
             ],
             'items.*.quantity' => ['required_with:items', 'integer', 'min:1', 'max:99'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'cash_tendered' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'total_amount' => ['required', 'numeric', 'min:0', 'max:100000'],
-            'client_token' => ['nullable', 'string', 'max:64'],
+            'operation_id' => ['required', 'string', 'min:16', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ]);
-
-        if ($data['transaction_type'] === 'self_service' && empty($data['machines'])) {
-            return response()->json(['message' => 'Pick at least one machine for self-service.'], 422);
-        }
 
         // Purchase-only transactions have no service or garments and are never queued.
         $purchaseOnly = $data['transaction_type'] === 'drop_off'
@@ -278,16 +275,46 @@ class StaffApiController extends Controller
         }
 
         $staffId = $this->staffId();
-        $customer = Customer::query()->findOrFail($data['customer_id']);
+        $operationId = $data['operation_id'];
+        $fingerprint = $this->transactionOperationFingerprint($data);
+        $actorId = (int) Auth::id();
 
-        // Same payment submitted twice (double click / replay) is rejected.
-        $tokenKey = ! empty($data['client_token']) ? 'tx-token:'.Auth::id().':'.$data['client_token'] : null;
-        if ($tokenKey && ! Cache::add($tokenKey, true, 30)) {
-            return response()->json(['message' => 'This payment was already submitted. Check Active Laundry before trying again.'], 409);
+        $existing = LaundryTransaction::query()
+            ->where('operation_id', $operationId)
+            ->first();
+        if ($existing) {
+            return $this->resolveIdempotentReplay($existing, $actorId, $fingerprint);
         }
 
+        $request->validate([
+            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+            'service_id' => ['nullable', 'integer', 'exists:services,id'],
+            'machines.*.machine_id' => ['required', 'integer', 'exists:machines,id'],
+            'detergent_item_id' => ['nullable', 'integer', 'exists:inventory_items,id'],
+            'items.*.inventory_item_id' => ['required_with:items', 'integer', Rule::exists('inventory_items', 'id')->where('status', 'active')],
+        ]);
+        $customer = ! empty($data['customer_id']) ? Customer::query()->findOrFail($data['customer_id']) : null;
+
         try {
-            $tx = DB::transaction(function () use ($data, $customer, $cash, $total, $staffId, $purchaseOnly, $payLater) {
+            $tx = DB::transaction(function () use ($data, $customer, $cash, $total, $staffId, $purchaseOnly, $payLater, $operationId, $fingerprint, $actorId) {
+                $service = ! empty($data['service_id']) ? Service::query()->lockForUpdate()->findOrFail($data['service_id']) : null;
+                if (! $purchaseOnly && ($service === null || ! $service->is_active || $service->requires_washer === null || $service->requires_dryer === null)) {
+                    throw ValidationException::withMessages(['service_id' => 'Service requires administrator configuration.']);
+                }
+                $requiredTypes = [];
+                if ($service?->requires_washer) { $requiredTypes[] = 'washer'; }
+                if ($service?->requires_dryer) { $requiredTypes[] = 'dryer'; }
+                $selectedTypes = Machine::query()->whereIn('id', collect($data['machines'] ?? [])->pluck('machine_id'))->pluck('type')->all();
+                if (array_diff($requiredTypes, $selectedTypes) !== []) {
+                    throw ValidationException::withMessages(['machines' => 'Select the required washer or dryer for this service.']);
+                }
+                if (! $customer) {
+                    $customer = Customer::create([
+                        'first_name' => trim((string) $data['customer_name']),
+                        'last_name' => '',
+                        'contact_number' => null,
+                    ]);
+                }
                 $basketId = null;
                 if (! $purchaseOnly && ! empty($data['basket_code']) && $data['transaction_type'] === 'drop_off') {
                     $basket = BasketTag::query()->where('code', $data['basket_code'])->first();
@@ -314,7 +341,7 @@ class StaffApiController extends Controller
                 $dropOffPlans = [];
                 if ($data['transaction_type'] === 'self_service') {
                     $rates = MachineRate::query()->get();
-                    foreach ($data['machines'] as $line) {
+                    foreach ($data['machines'] ?? [] as $line) {
                         $machine = Machine::query()->lockForUpdate()->findOrFail($line['machine_id']);
                         if ($machine->status !== 'available') {
                             throw ValidationException::withMessages([
@@ -356,16 +383,14 @@ class StaffApiController extends Controller
                 $subtotal = (float) $data['service_amount'];
                 $serviceId = $data['service_id'] ?? null;
                 if ($data['transaction_type'] === 'drop_off' && ! empty($data['service_id'])) {
-                    $subtotal = (float) Service::query()->whereKey($data['service_id'])->value('base_price');
+                    $subtotal = (float) $service->base_price;
                 } elseif ($data['transaction_type'] === 'self_service') {
-                    $subtotal = array_sum(array_column($usages, 'price'));
+                    $subtotal = $usages === [] ? (float) $service->base_price : array_sum(array_column($usages, 'price'));
                     if (abs($subtotal - (float) $data['service_amount']) > 0.01) {
                         throw ValidationException::withMessages([
                             'service_amount' => 'Machine charge does not match current rates. Please refresh and try again.',
                         ]);
                     }
-                    $types = collect($usages)->pluck('type')->unique();
-                    $serviceId = Service::query()->where('name', $types->count() > 1 ? 'Wash with Dry' : ($types->first() === 'washer' ? 'Wash Only' : 'Dry Only'))->value('id');
                 }
                 foreach ($data['items'] ?? [] as $line) {
                     $item = InventoryItem::query()->lockForUpdate()->findOrFail($line['inventory_item_id']);
@@ -422,6 +447,13 @@ class StaffApiController extends Controller
                     'load_weight_kg' => $data['load_weight_kg'] ?? null,
                     'cycle_minutes' => $usages ? max(array_column($usages, 'minutes')) : null,
                 ]);
+                $txn->forceFill([
+                    'operation_id' => $operationId,
+                    'operation_actor_id' => $actorId,
+                    'operation_fingerprint' => $fingerprint,
+                    'requires_washer_snapshot' => $service?->requires_washer ?? false,
+                    'requires_dryer_snapshot' => $service?->requires_dryer ?? false,
+                ])->save();
 
                 foreach ($usages as $u) {
                     TransactionMachine::query()->create([
@@ -533,28 +565,133 @@ class StaffApiController extends Controller
                     ]);
                 }
 
+                $auditWho = ['user_id' => Auth::id(), 'user_email' => Auth::user()?->email, 'ip' => request()->ip()];
+                $auditContext = ['order_id' => $txn->id, 'total' => (float) $txn->total_amount, 'type' => $txn->transaction_type];
+                \App\Models\AuditLog::query()->create([
+                    ...$auditWho,
+                    'action' => 'order.created',
+                    'context' => $auditContext,
+                    'created_at' => now(),
+                ]);
+                if (! app()->runningUnitTests()) {
+                    \Illuminate\Support\Facades\Log::channel('audit')->info('order.created', [...$auditWho, ...$auditContext]);
+                }
+
                 return $txn->load(['customer', 'basketTag', 'service', 'inventoryItems', 'garmentTypes', 'machineUsages.machine:id,name,type']);
             });
-        } catch (Throwable $e) {
-            // The order was NOT saved (e.g. not enough stock): let the cashier fix it and retry.
-            if ($tokenKey) {
-                Cache::forget($tokenKey);
+        } catch (\Illuminate\Database\QueryException $e) {
+            $error = strtolower($e->getMessage());
+            if (in_array((string) $e->getCode(), ['23000', '23505'], true) && (str_contains($error, 'laundry_transactions_operation_id_unique') || str_contains($error, 'laundry_transactions.operation_id'))) {
+                $existing = LaundryTransaction::query()
+                    ->where('operation_id', $operationId)
+                    ->first();
+                if ($existing) {
+                    return $this->resolveIdempotentReplay($existing, $actorId, $fingerprint);
+                }
             }
 
             throw $e;
         }
 
-        $this->audit('order.created', ['order_id' => $tx->id, 'total' => (float) $tx->total_amount, 'type' => $tx->transaction_type]);
-
         $notifyUrl = app(FcmService::class)->webConfig() !== null
             ? URL::temporarySignedRoute('notify.show', now()->addDays(14), ['transaction' => $tx->id])
             : null;
+
+        $tx->loadMissing('customer:id,name,first_name,email');
 
         return response()->json([
             'notify_url' => $notifyUrl,
             'message' => 'Transaction saved',
             'transaction' => $tx,
             'change_given' => (float) $tx->change_given,
+        ]);
+    }
+
+    /**
+     * Build a canonical SHA-256 fingerprint for a validated transaction payload.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function transactionOperationFingerprint(array $data): string
+    {
+        $machines = collect($data['machines'] ?? [])
+            ->map(fn (array $m): array => [
+                'machine_id' => (int) $m['machine_id'],
+                'minutes' => isset($m['minutes']) ? (int) $m['minutes'] : null,
+                'uses' => isset($m['uses']) ? (int) $m['uses'] : null,
+            ])
+            ->values()
+            ->all();
+
+        $items = collect($data['items'] ?? [])
+            ->map(fn (array $i): array => [
+                'inventory_item_id' => (int) $i['inventory_item_id'],
+                'quantity' => (int) $i['quantity'],
+            ])
+            ->values()
+            ->all();
+
+        $garments = collect($data['garments'] ?? [])
+            ->map(fn (array $g): array => [
+                'name' => trim((string) $g['name']),
+                'quantity' => (int) $g['quantity'],
+            ])
+            ->values()
+            ->all();
+
+        $canonical = [
+            'authenticated_user_id' => (int) Auth::id(),
+            'customer_id' => isset($data['customer_id']) ? (int) $data['customer_id'] : null,
+            'customer_name' => isset($data['customer_name']) ? trim((string) $data['customer_name']) : null,
+            'transaction_type' => (string) $data['transaction_type'],
+            'basket_code' => isset($data['basket_code']) && $data['basket_code'] !== '' ? trim((string) $data['basket_code']) : null,
+            'service_id' => isset($data['service_id']) ? (int) $data['service_id'] : null,
+            'service_amount' => round((float) $data['service_amount'], 2),
+            'machines' => $machines,
+            'pay_later' => (bool) ($data['pay_later'] ?? false),
+            'load_weight_kg' => isset($data['load_weight_kg']) ? round((float) $data['load_weight_kg'], 2) : null,
+            'detergent_item_id' => isset($data['detergent_item_id']) ? (int) $data['detergent_item_id'] : null,
+            'detergent_quantity' => (int) ($data['detergent_quantity'] ?? 0),
+            'garments' => $garments,
+            'items' => $items,
+            'notes' => isset($data['notes']) ? trim((string) $data['notes']) : null,
+            'cash_tendered' => isset($data['cash_tendered']) ? round((float) $data['cash_tendered'], 2) : null,
+            'total_amount' => round((float) $data['total_amount'], 2),
+        ];
+
+        return hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Resolve an idempotent replay or reject actor/payload mismatches.
+     */
+    private function resolveIdempotentReplay(LaundryTransaction $existing, int $staffId, string $fingerprint): JsonResponse
+    {
+        if ((int) $existing->operation_actor_id !== $staffId) {
+            return response()->json([
+                'message' => 'This operation identifier belongs to another staff member.',
+            ], 403);
+        }
+
+        if (! hash_equals((string) $existing->operation_fingerprint, $fingerprint)) {
+            return response()->json([
+                'message' => 'This operation identifier was already used with different transaction details.',
+            ], 409);
+        }
+
+        $existing->load(['customer', 'basketTag', 'service', 'inventoryItems', 'garmentTypes', 'machineUsages.machine:id,name,type']);
+        $existing->loadMissing('customer:id,name,first_name,email');
+
+        $notifyUrl = app(FcmService::class)->webConfig() !== null
+            ? URL::temporarySignedRoute('notify.show', now()->addDays(14), ['transaction' => $existing->id])
+            : null;
+
+        return response()->json([
+            'notify_url' => $notifyUrl,
+            'message' => 'Transaction saved',
+            'transaction' => $existing,
+            'change_given' => (float) $existing->change_given,
+            'idempotent_replay' => true,
         ]);
     }
 
@@ -587,16 +724,16 @@ class StaffApiController extends Controller
         $staffId = $this->staffId();
 
         // Laundry accepted without payment is paid when it is released to the customer.
-        $collect = $data['status'] === 'claimed' && $transaction->payment_status === 'unpaid';
         $cash = (float) ($data['cash_tendered'] ?? 0);
-        if ($collect && $cash + 0.001 < (float) $transaction->total_amount) {
-            return response()->json(['message' => 'Collect the full amount of '.number_format((float) $transaction->total_amount, 2).' before releasing this laundry.', 'amount_due' => (float) $transaction->total_amount], 422);
-        }
 
-        DB::transaction(function () use ($transaction, $data, $staffId, $collect, $cash, $previousStatus) {
+        $updated = DB::transaction(function () use ($transaction, $data, $staffId, $cash, $previousStatus) {
             $order = LaundryTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
             if ($order->status !== $previousStatus) {
-                return;
+                return false;
+            }
+            $collect = $data['status'] === 'claimed' && $order->payment_status === 'unpaid';
+            if ($collect && $cash + 0.001 < (float) $order->total_amount) {
+                abort(response()->json(['message' => 'Collect the full amount of '.number_format((float) $order->total_amount, 2).' before releasing this laundry.', 'amount_due' => (float) $order->total_amount], 422));
             }
             if ($data['status'] === 'ready_for_pickup' && $order->transaction_type === 'drop_off') {
                 $this->commitPlannedMachineUses($order);
@@ -634,7 +771,12 @@ class StaffApiController extends Controller
                     BasketTag::query()->where('id', $order->basket_tag_id)->update(['status' => 'available']);
                 }
             }
+            return ['collected' => $collect];
         });
+
+        if (! $updated) {
+            return response()->json(['message' => 'This order changed while the request was being processed. Refresh and try again.'], 409);
+        }
 
         $this->audit('order.status_changed', ['order_id' => $transaction->id, 'from' => $previousStatus, 'to' => $data['status']]);
 
@@ -642,7 +784,7 @@ class StaffApiController extends Controller
             ? $this->notifyCustomerReady($transaction->fresh(['customer', 'basketTag']))
             : null;
 
-        return response()->json(['message' => 'Status updated', 'transaction' => $transaction->fresh(), 'notify' => $notify, 'change_given' => $collect ? (float) $transaction->fresh()->change_given : null]);
+        return response()->json(['message' => 'Status updated', 'transaction' => $transaction->fresh(), 'notify' => $notify, 'change_given' => $updated['collected'] ? (float) $transaction->fresh()->change_given : null]);
     }
 
     /**
@@ -1001,6 +1143,14 @@ class StaffApiController extends Controller
 
         DB::transaction(function () use ($data, $transaction): void {
             $order = LaundryTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+            if ($order->transaction_type !== 'drop_off' || ! in_array($order->status, ['pending', 'processing'], true)) {
+                throw ValidationException::withMessages([
+                    'machine_uses' => 'Machine plans can only be updated before the order is ready for pickup.',
+                ]);
+            }
+            if ($order->requires_washer_snapshot === null || $order->requires_dryer_snapshot === null) {
+                throw ValidationException::withMessages(['machine_uses' => 'This existing order requires administrator review before it can be marked Ready.']);
+            }
             $plans = TransactionMachine::query()
                 ->where('laundry_transaction_id', $order->id)
                 ->lockForUpdate()
@@ -1010,6 +1160,14 @@ class StaffApiController extends Controller
                 ->pluck('machine_id')
                 ->map(fn (mixed $machineId): int => (int) $machineId)
                 ->all();
+            $recordedIds = $plans->filter(fn (TransactionMachine $plan): bool => (int) $plan->usage_count > 0)->pluck('machine_id')->all();
+            $types = Machine::query()->whereIn('id', array_merge($requestedIds, $recordedIds))->pluck('type')->all();
+            $required = [];
+            if ($order->requires_washer_snapshot) { $required[] = 'washer'; }
+            if ($order->requires_dryer_snapshot) { $required[] = 'dryer'; }
+            if (array_diff($required, $types) !== []) {
+                throw ValidationException::withMessages(['machine_uses' => 'Select the required washer or dryer for this order.']);
+            }
 
             foreach ($data['machine_uses'] as $line) {
                 $machine = Machine::query()->lockForUpdate()->findOrFail($line['machine_id']);
@@ -1047,14 +1205,21 @@ class StaffApiController extends Controller
             ->lockForUpdate()
             ->get();
         $pendingPlans = $plans->filter(fn (TransactionMachine $plan): bool => $plan->usage_count === 0 && (int) $plan->planned_usage_count > 0);
+        if ($transaction->requires_washer_snapshot === null || $transaction->requires_dryer_snapshot === null) {
+            throw ValidationException::withMessages(['machine_uses' => 'This existing order requires administrator review before it can be marked Ready.']);
+        }
+        $requiredTypes = [];
+        if ($transaction->requires_washer_snapshot) { $requiredTypes[] = 'washer'; }
+        if ($transaction->requires_dryer_snapshot) { $requiredTypes[] = 'dryer'; }
+        $usedMachineIds = $plans->filter(fn (TransactionMachine $plan): bool => (int) $plan->planned_usage_count > 0 || (int) $plan->usage_count > 0)->pluck('machine_id');
+        $machineTypes = Machine::query()->whereIn('id', $usedMachineIds)->pluck('type')->all();
+        if (array_diff($requiredTypes, $machineTypes) !== []) {
+            throw ValidationException::withMessages([
+                'machine_uses' => 'Select the required washer or dryer for this service before marking it ready.',
+            ]);
+        }
 
         if ($pendingPlans->isEmpty()) {
-            if ($transaction->service_id && ! $plans->contains(fn (TransactionMachine $plan): bool => $plan->usage_count > 0)) {
-                throw ValidationException::withMessages([
-                    'machine_uses' => 'Add the actual machines before marking this laundry ready for pickup.',
-                ]);
-            }
-
             return;
         }
 
@@ -1232,22 +1397,22 @@ class StaffApiController extends Controller
         $data = $request->validate([
             'first_name' => ['required', 'string', 'max:80'],
             'middle_name' => ['nullable', 'string', 'max:80'],
-            'last_name' => ['required', 'string', 'max:80'],
-            'contact_number' => ['required', 'string', 'max:40'],
+            'last_name' => ['nullable', 'string', 'max:80'],
+            'contact_number' => ['nullable', 'string', 'max:40'],
             'email' => ['nullable', 'email', 'max:190'],
             'address' => ['nullable', 'string', 'max:255'],
         ]);
 
         $request->validate(['confirm_shared_phone' => ['nullable', 'boolean']]);
-        $key = Customer::phoneKey($data['contact_number']);
+        $key = Customer::phoneKey($data['contact_number'] ?? null);
 
         // Two staff saving the same person at the same moment must not both get through.
         $outcome = Cache::lock('customer-add:'.($key ?? uniqid()), 5)->block(3, function () use ($data, $key, $request) {
             $sameNumber = $key ? Customer::query()->where('phone_key', $key)->get() : collect();
             $norm = fn (?string $v) => mb_strtolower(trim((string) $v));
-            $display = collect([$data['first_name'], $data['middle_name'] ?? null, $data['last_name']])->filter()->implode(' ');
+            $display = collect([$data['first_name'], $data['middle_name'] ?? null, $data['last_name'] ?? null])->filter()->implode(' ');
 
-            $same = $sameNumber->first(fn (Customer $c) => ($norm($c->first_name) === $norm($data['first_name']) && $norm($c->last_name) === $norm($data['last_name'])) || $norm($c->name) === $norm($display));
+            $same = $sameNumber->first(fn (Customer $c) => ($norm($c->first_name) === $norm($data['first_name']) && $norm($c->last_name) === $norm($data['last_name'] ?? '')) || $norm($c->name) === $norm($display));
             if ($same) {
                 return response()->json([
                     'code' => 'duplicate',

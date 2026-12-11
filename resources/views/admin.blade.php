@@ -2,7 +2,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>@include('partials.head', ['title' => 'SSK Laba Dami | Admin'])</head>
 <body class="staff-body">
-<main class="staff-app" data-staff-app data-role="admin" data-user-name="{{ auth()->user()->name }}" data-user-email="{{ auth()->user()->email }}">
+<main class="staff-app" data-staff-app data-role="admin" data-user-id="{{ auth()->id() }}" data-user-name="{{ auth()->user()->name }}" data-user-email="{{ auth()->user()->email }}">
 
 <aside class="staff-sidebar">
     <a class="brand" href="{{ route('admin.dashboard') }}">
@@ -10,15 +10,16 @@
         <span class="brand-text"><strong>SSK Laba Dami</strong><small>Admin console</small></span>
     </a>
     <nav class="staff-nav">
-        <p class="nav-group-label">Admin</p>
+        <p class="nav-group-label">Overview</p>
         <button class="is-active" data-screen="dashboard" type="button">
             <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
             <span>Dashboard</span>
         </button>
         <button data-screen="summary" type="button">
             <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
-            <span>Sales & Summary</span>
+            <span>Sales &amp; Summary</span>
         </button>
+        <p class="nav-group-label">Operations</p>
         <button data-screen="manage-inventory" type="button">
             <svg viewBox="0 0 24 24"><path d="M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10"/></svg>
             <span>Manage Inventory</span>
@@ -31,13 +32,14 @@
             <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>
             <span>Bills &amp; Expenses</span>
         </button>
-        <button data-screen="manage-pricing" type="button">
-            <svg viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg>
-            <span>Manage Pricing</span>
-        </button>
         <button data-screen="manage-machines" type="button">
             <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6.5h.01M11 6.5h.01"/></svg>
             <span>Manage Machines</span>
+        </button>
+        <p class="nav-group-label">Management</p>
+        <button data-screen="manage-pricing" type="button">
+            <svg viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg>
+            <span>Manage Pricing</span>
         </button>
         <button data-screen="manage-users" type="button">
             <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c.5-3.5 2.5-5.5 6-5.5s5.5 2 6 5.5M16 11a3 3 0 100-6M19 20c-.3-2.5-1.5-4-3.5-4.8"/></svg>
@@ -86,7 +88,13 @@
             </div>
         </div>
 
-        <div class="metric-grid dash-kpis">
+        <div class="metric-grid dash-kpis dash-kpis-4" aria-label="Financial overview for the selected period">
+            <article class="kpi-card"><span>Total recorded sales</span><strong data-dash-sales>—</strong><small>Orders recorded in this period</small></article>
+            <article class="kpi-card"><span>Payments collected</span><strong data-dash-cash>—</strong><small>Collected in this period</small></article>
+            <article class="kpi-card"><span>Customer payments due</span><strong data-dash-due>—</strong><small>Balance at the report cutoff</small></article>
+            <article class="kpi-card"><span>Paid expenses</span><strong data-dash-expenses>—</strong><small>Paid in this period</small></article>
+        </div>
+        <div class="metric-grid dash-kpis dash-kpis-2" aria-label="Operational reminders">
             <article class="kpi-card is-active" data-kpi="active" tabindex="0" role="button" title="Click to show active laundry orders">
                 <span>Active laundry</span>
                 <strong data-kpi-active-value>—</strong>
@@ -151,7 +159,7 @@
             <div>
                 <p class="eyebrow">Admin · Finance</p>
                 <h1>Sales & Summary</h1>
-                <p>Revenue, expenses, service mix, and product popularity for the selected range.</p>
+                <p>Review sales, payments, customer balances and expenses for the selected period.</p>
             </div>
             <div class="dash-toolbar">
                 <label class="dash-filter">
@@ -174,7 +182,7 @@
                 <small data-sum-sales-sub>Orders recorded in this period</small>
             </article>
             <article class="kpi-card" data-sum-kpi="cash" tabindex="0" role="button" title="Show money collected in this period">
-                <span>Cash received</span>
+                <span>Cash collected</span>
                 <strong data-sum-cash>—</strong>
                 <small>Collected in this period</small>
             </article>
@@ -186,7 +194,7 @@
             <article class="kpi-card" data-sum-kpi="retrieval" tabindex="0" role="button" title="Show payments collected on laundry release">
                 <span>Collected on release</span>
                 <strong data-sum-retrieval>—</strong>
-                <small>Part of cash received, not new sales</small>
+                <small>Part of cash collected, not new sales</small>
             </article>
             <article class="kpi-card" data-sum-kpi="expenses" tabindex="0" role="button" title="Show expense rows">
                 <span>Paid expenses</span>
@@ -196,7 +204,7 @@
             <article class="kpi-card is-active" data-sum-kpi="net" tabindex="0" role="button" title="Show all finance rows">
                 <span>Cash less expenses</span>
                 <strong data-sum-net>—</strong>
-                <small data-sum-net-sub>Cash received − paid expenses</small>
+                <small data-sum-net-sub>Cash collected − paid expenses</small>
             </article>
             <article class="kpi-card" data-sum-kpi="cancelled" tabindex="0" role="button" title="Show cancelled orders">
                 <span>Cancelled orders</span>
@@ -206,7 +214,7 @@
         </div>
 
         <section class="staff-card full-card" style="margin-top:8px">
-            <div class="section-heading"><h2>Daily cash received</h2><small data-sum-range-label style="color:var(--staff-muted)">—</small></div>
+            <div class="section-heading"><h2>Daily cash collected</h2><small data-sum-range-label style="color:var(--staff-muted)">—</small></div>
             <div class="chart-bars" data-chart-sales-expenses><p class="chart-empty">Loading daily cash…</p></div>
         </section>
 
@@ -269,7 +277,7 @@
             <article class="kpi-card" data-inv-kpi="value" tabindex="0" role="button" title="Show all with values">
                 <span>On-hand value</span>
                 <strong data-inv-value>—</strong>
-                <small>Qty × unit price</small>
+                <small>Quantity on hand × selling price per item</small>
             </article>
         </div>
         <div class="dash-panels">
@@ -303,7 +311,7 @@
             <div>
                 <p class="eyebrow">Admin · Receiving</p>
                 <h1>Stock Receiving</h1>
-                <p>Step 1: record what was delivered against the supplier invoice. Step 2: click Add to inventory on that receipt when the stock is put on the shelf. Inventory changes only at step 2.</p>
+                <p>Record delivered supplies and update inventory quantities automatically.</p>
             </div>
             <button class="action-btn-primary" type="button" data-open-procurement title="Record goods received from an invoice">Record receipt →</button>
         </div>
@@ -324,9 +332,9 @@
             <div>
                 <p class="eyebrow">Admin · Expenses</p>
                 <h1>Bills &amp; Expenses</h1>
-                <p>Monthly bills such as electricity, water, rent and tax. Each bill is due on the last day of the month and can be paid in parts. Payments count as expenses in Sales &amp; Summary.</p>
+                <p>Review expenses and record bill payments for the selected month.</p>
             </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="action-btn-secondary" type="button" data-open-add-expense>Add expense →</button><button class="action-btn-primary" type="button" data-open-add-bill>Add bill →</button></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="action-btn-primary" type="button" data-open-add-expense>Record expense</button><button class="action-btn-secondary" type="button" data-open-add-bill>Add bill</button></div>
         </div>
         <div class="bills-month">
             <button type="button" class="pager-btn" data-bills-prev aria-label="Previous month">‹</button>
@@ -345,6 +353,7 @@
         </section>
         <section class="staff-card full-card table-card" style="margin-top:18px">
             <div class="section-heading section-heading-wrap" style="padding:16px 20px 0;margin-bottom:0"><h2>Expenses this month</h2><small data-expenses-total style="color:var(--staff-muted)"></small></div>
+            <label class="modal-field" style="padding:0 20px">Search expenses<input type="search" data-expense-search placeholder="Description, category or reference"></label>
             <div class="order-row order-head exp-row"><span>Date</span><span>Description</span><span>Category</span><span>Reference</span><span class="num">Amount</span><span>Action</span></div>
             <div data-expense-rows></div>
         </section>
@@ -390,13 +399,12 @@
             <div>
                 <p class="eyebrow">Admin · Equipment</p>
                 <h1>Manage Machines</h1>
-                <p>Review machine availability, lifetime uses, and cleaning needs. This does not monitor live operation.</p>
+                <p>Review recorded machine uses and cleaning needs.</p>
             </div>
             <button class="action-btn-primary" type="button" data-open-add-machine>Add machine →</button>
         </div>
         <div class="metric-grid">
             <article class="metric-kpi" role="button" tabindex="0" data-mach-kpi="all" title="Show all machines"><span>Total machines</span><strong data-mach-total>0</strong><small data-mach-types>Washers and dryers</small></article>
-            <article class="metric-kpi" role="button" tabindex="0" data-mach-kpi="available" title="Show available machines"><span>Available now</span><strong data-mach-available>0</strong><small data-mach-inuse>0 in use</small></article>
             <article class="metric-kpi" role="button" tabindex="0" data-mach-kpi="attention" title="Show machines needing attention"><span>Need attention</span><strong data-mach-attention>0</strong><small>Maintenance / out of service</small></article>
         </div>
         <section class="staff-card full-card table-card">
@@ -480,9 +488,9 @@
 
 
 <div class="modal-backdrop" data-service-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-service type="button">×</button>
-        <h2 data-service-modal-title>Add service</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-1">
+        <button class="modal-close" data-close-service type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-1" data-service-modal-title>Add service</h2>
         <p class="modal-hint">New prices apply to new orders only. Past orders keep what was charged.</p>
         <input type="hidden" data-service-id>
         <label class="modal-field">Name<input type="text" data-service-name maxlength="80" placeholder="e.g. Wash Only"></label>
@@ -494,6 +502,16 @@
                 <option value="0">Inactive (hidden from staff)</option>
             </select>
         </label>
+        <label class="modal-field">Machine Requirements
+            <select data-service-machine-requirements>
+                <option value="">Machine requirements not configured</option>
+                <option value="washer">Washer only</option>
+                <option value="dryer">Dryer only</option>
+                <option value="both">Washer and dryer</option>
+                <option value="none">No machine required</option>
+            </select>
+            <small>Changes to machine requirements apply only to newly created orders. Configuration is required before a service can be used in new transactions.</small>
+        </label>
         <p class="modal-error" data-service-error hidden></p>
         <div class="modal-actions">
             <button type="button" class="text-button" data-close-service>Cancel</button>
@@ -503,9 +521,9 @@
 </div>
 
 <div class="modal-backdrop" data-pay-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-pay type="button">×</button>
-        <h2 data-pay-title>Record payment</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-2">
+        <button class="modal-close" data-close-pay type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-2" data-pay-title>Record payment</h2>
         <p class="modal-hint" data-pay-hint></p>
         <input type="hidden" data-pay-statement-id>
         <label class="modal-field">Amount on the bill (₱)<input type="number" data-pay-billed min="0" step="0.01" inputmode="decimal"></label>
@@ -522,9 +540,9 @@
 </div>
 
 <div class="modal-backdrop" data-bill-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-bill type="button">×</button>
-        <h2 data-bill-modal-title>Add bill</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-3">
+        <button class="modal-close" data-close-bill type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-3" data-bill-modal-title>Add bill</h2>
         <p class="modal-hint">A bill that repeats every month and is due on the last day of the month.</p>
         <input type="hidden" data-bill-id>
         <label class="modal-field">Name<input type="text" data-bill-name maxlength="120" placeholder="e.g. Internet"></label>
@@ -552,11 +570,11 @@
 </div>
 
 <div class="modal-backdrop" data-expense-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-expense type="button">×</button>
-        <h2>Add expense</h2>
-        <p class="modal-hint">For one-time costs that are not a monthly bill, such as a repair or supplies.</p>
-        <label class="modal-field">What was paid for<input type="text" data-exp-description maxlength="160" placeholder="e.g. Hose replacement"></label>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-4">
+        <button class="modal-close" data-close-expense type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-4">Record expense</h2>
+        <p class="modal-hint">Enter the details of the business expense.</p>
+        <label class="modal-field">Date paid<input type="date" data-exp-date></label>
         <label class="modal-field">Category
             <select data-exp-category>
                 <option value="supplies">Supplies</option>
@@ -568,7 +586,7 @@
             </select>
         </label>
         <label class="modal-field">Amount (₱)<input type="number" data-exp-amount min="0" step="0.01" inputmode="decimal"></label>
-        <label class="modal-field">Date paid<input type="date" data-exp-date></label>
+        <label class="modal-field">What was paid for<input type="text" data-exp-description maxlength="160" placeholder="e.g. Hose replacement"></label>
         <label class="modal-field">Reference / OR number <small>(optional)</small><input type="text" data-exp-reference maxlength="80"></label>
         <p class="modal-error" data-exp-error hidden></p>
         <div class="modal-actions">
@@ -579,9 +597,9 @@
 </div>
 
 <div class="modal-backdrop" data-void-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-void type="button">×</button>
-        <h2>Remove this entry?</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-5">
+        <button class="modal-close" data-close-void type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-5">Remove this entry?</h2>
         <p class="modal-hint">Use this for a payment or expense entered by mistake. It is removed from expenses and the reason is kept in the Activity Log.</p>
         <input type="hidden" data-void-id>
         <label class="modal-field">Reason<input type="text" data-void-reason maxlength="200" placeholder="e.g. Entered twice"></label>
@@ -594,9 +612,9 @@
 </div>
 
 <div class="modal-backdrop" data-machine-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-machine type="button">×</button>
-        <h2 data-machine-modal-title>Add machine</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-6">
+        <button class="modal-close" data-close-machine type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-6" data-machine-modal-title>Add machine</h2>
         <p class="modal-hint">Machines appear in staff self-service and in the dashboard.</p>
         <input type="hidden" data-machine-form-id>
         <label class="modal-field">Name<input type="text" data-machine-form-name maxlength="60" placeholder="e.g. Washer 3"></label>
@@ -629,9 +647,9 @@
 </div>
 
 <div class="modal-backdrop" data-archive-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-archive type="button">×</button>
-        <h2>Archive stock</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-7">
+        <button class="modal-close" data-close-archive type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-7">Archive stock</h2>
         <p class="modal-hint">Remove expired, spoiled or damaged stock. It is kept in the archive records.</p>
         <label class="modal-field">Item<select data-archive-item></select></label>
         <label class="modal-field">Reason
@@ -651,9 +669,9 @@
 </div>
 
 <div class="modal-backdrop" data-stock-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-stock type="button">×</button>
-        <h2>Add to inventory</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-8">
+        <button class="modal-close" data-close-stock type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-8">Add to inventory</h2>
         <p class="modal-hint" data-stock-info></p>
         <input type="hidden" data-stock-id>
         <label class="modal-field">Quantity to add now<input type="number" data-stock-qty min="1" step="1"></label>
@@ -667,9 +685,9 @@
 </div>
 
 <div class="modal-backdrop" data-reason-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-reason type="button">×</button>
-        <h2 data-reason-title>Reason</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-9">
+        <button class="modal-close" data-close-reason type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-9" data-reason-title>Reason</h2>
         <p class="modal-hint" data-reason-hint></p>
         <label class="modal-field">Reason<input type="text" data-reason-input maxlength="200" placeholder="Type a short reason"></label>
         <p class="modal-error" data-reason-error hidden></p>
@@ -681,9 +699,9 @@
 </div>
 
 <div class="modal-backdrop" data-add-user-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-add-user type="button">×</button>
-        <h2>Add user</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-10">
+        <button class="modal-close" data-close-add-user type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-10">Add user</h2>
         <p class="modal-hint">Create a staff or admin account. They can sign in with this email and password.</p>
         <label class="modal-field">Name<input type="text" data-new-user-name placeholder="Full name"></label>
         <label class="modal-field">Email<input type="email" data-new-user-email placeholder="name@ssklabadami.test"></label>
@@ -703,9 +721,9 @@
 </div>
 
 <div class="modal-backdrop" data-edit-user-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-edit-user type="button">×</button>
-        <h2>Edit user</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-11">
+        <button class="modal-close" data-close-edit-user type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-11">Edit user</h2>
         <p class="modal-hint">Set the role to Staff or Admin to approve an account. "Pending" blocks access until approved. Rejected sign-ups cannot be approved.</p>
         <input type="hidden" data-edit-user-id>
         <label class="modal-field">Name<input type="text" data-edit-user-name maxlength="120"></label>
@@ -727,9 +745,9 @@
 </div>
 
 <div class="modal-backdrop" data-export-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-export type="button">×</button>
-        <h2>Export report</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-12">
+        <button class="modal-close" data-close-export type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-12">Export report</h2>
         <p class="modal-hint">Confirm the details below. The file is only created after you click Export.</p>
         <dl class="export-summary">
             <dt>Exported by</dt><dd data-export-who>—</dd>
@@ -759,9 +777,9 @@
 </div>
 
 <div class="modal-backdrop" data-add-item-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-add-item type="button">×</button>
-        <h2>Add inventory item</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-13">
+        <button class="modal-close" data-close-add-item type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-13">Add inventory item</h2>
         <p class="modal-hint">New items appear in staff inventory and stock receiving.</p>
         <label class="modal-field">Name<input type="text" data-new-item-name placeholder="e.g. Downy Sachet"></label>
         <label class="modal-field">Category
@@ -779,7 +797,7 @@
                 <option value="kilogram">Kilogram</option>
             </select>
         </label>
-        <label class="modal-field">Unit price (₱)<input type="number" data-new-item-price min="0" step="0.01" value="0"></label>
+        <label class="modal-field">Selling price per item (AMOUNT, ₱)<input type="number" data-new-item-price min="0" step="0.01" value="0"></label>
         <label class="modal-field">Starting quantity<input type="number" data-new-item-qty min="0" value="0"></label>
         <label class="modal-field">Low-stock threshold<input type="number" data-new-item-threshold min="0" value="5"></label>
         <p class="modal-error" data-add-item-error hidden></p>
@@ -791,9 +809,9 @@
 </div>
 
 <div class="modal-backdrop" data-edit-item-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-edit-item type="button">×</button>
-        <h2>Edit inventory item</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-14">
+        <button class="modal-close" data-close-edit-item type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-14">Edit inventory item</h2>
         <p class="modal-hint">Changing the quantity is recorded as a stock adjustment. To add delivered stock, use Stock Receiving instead.</p>
         <input type="hidden" data-edit-item-id>
         <label class="modal-field">Name<input type="text" data-edit-item-name maxlength="120"></label>
@@ -812,7 +830,7 @@
                 <option value="kilogram">Kilogram</option>
             </select>
         </label>
-        <label class="modal-field">Unit price (₱)<input type="number" data-edit-item-price min="0" step="0.01"></label>
+        <label class="modal-field">Selling price per item (AMOUNT, ₱)<input type="number" data-edit-item-price min="0" step="0.01"></label>
         <label class="modal-field">Quantity on hand<input type="number" data-edit-item-qty min="0" step="1"></label>
         <label class="modal-field">Low-stock threshold<input type="number" data-edit-item-threshold min="0" step="1"></label>
         <p class="modal-error" data-edit-item-error hidden></p>
@@ -824,9 +842,9 @@
 </div>
 
 <div class="modal-backdrop" data-kpi-detail-modal hidden>
-    <section class="profile-modal action-modal admin-modal activity-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-kpi-detail type="button">×</button>
-        <h2 data-kpi-detail-title>Details</h2>
+    <section class="profile-modal action-modal admin-modal activity-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-15">
+        <button class="modal-close" data-close-kpi-detail type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-15" data-kpi-detail-title>Details</h2>
         <p class="modal-hint" data-kpi-detail-hint></p>
         <div class="activity-list" data-kpi-detail-body></div>
         <div class="modal-actions">
@@ -836,9 +854,9 @@
 </div>
 
 <div class="modal-backdrop" data-activity-modal hidden>
-    <section class="profile-modal action-modal admin-modal activity-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-activity type="button">×</button>
-        <h2 data-activity-title>Activity</h2>
+    <section class="profile-modal action-modal admin-modal activity-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-16">
+        <button class="modal-close" data-close-activity type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-16" data-activity-title>Activity</h2>
         <p class="modal-hint" data-activity-hint>Select a transaction to see full customer and purchase details.</p>
 
         <div data-activity-view="list">
@@ -857,35 +875,23 @@
 </div>
 
 <div class="modal-backdrop" data-procurement-modal hidden>
-    <section class="profile-modal action-modal admin-modal receive-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-procurement type="button">×</button>
+    <section class="profile-modal action-modal admin-modal receive-modal" role="dialog" aria-modal="true" aria-labelledby="receive-stock-title">
+        <button class="modal-close" data-close-procurement type="button" aria-label="Close">×</button>
         <header class="po-modal-header">
-            <p class="eyebrow">Inventory · Receiving</p>
-            <h2>Record stock receipt</h2>
-            <p class="modal-hint">Upload a supplier invoice photo to prefill the receipt. Review the extracted details and confirm quantities before saving.</p>
+            <h2 id="receive-stock-title">Receive stock</h2>
+            <p class="modal-hint">Enter the supplies you received.</p>
         </header>
-        <section class="po-upload-section" aria-labelledby="po-upload-heading">
-            <div>
-                <h3 id="po-upload-heading">Start with an invoice photo</h3>
-                <p>Image is processed in this browser and never uploaded. The first use downloads OCR assets.</p>
-            </div>
-            <button type="button" class="action-btn-primary" data-po-upload>Upload invoice photo</button>
-            <input type="file" data-po-receipt-scan accept="image/*" hidden>
-            <p class="po-scan-status" data-po-scan-status aria-live="polite">JPG, PNG, or another image format · up to 12 MB</p>
-        </section>
-        <section class="po-source-section" data-po-source-preview hidden aria-label="Invoice source reference">
-            <div class="po-source-preview"><img data-po-preview alt="Uploaded supplier invoice for staff review"></div>
-            <details class="po-ocr-text" data-po-ocr-details hidden>
-                <summary>View text detected by OCR</summary>
-                <pre data-po-ocr-text></pre>
-            </details>
-            <p>Reference only. This image stays in your browser and is not saved or uploaded.</p>
-        </section>
-        <section class="po-form-section" aria-labelledby="po-details-heading">
-            <div class="po-section-heading">
-                <div><span class="po-step">1</span><h3 id="po-details-heading">Invoice details</h3></div>
-                <p>OCR suggestions can be wrong. Compare them with the invoice.</p>
-            </div>
+        <div class="po-receipt-lines" data-po-lines aria-live="polite"></div>
+        <button type="button" class="text-button po-add-btn" data-po-add-item>+ Add another product</button>
+        <div class="po-total-row">
+            <span>Total purchase cost</span>
+            <strong data-po-total>Not entered</strong>
+        </div>
+        <details class="po-optional-details">
+            <summary>
+                <span>Invoice and supplier details</span>
+                <span style="display:inline-flex;align-items:center;gap:6px;"><small>Optional</small><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>
+            </summary>
             <div class="po-details-grid">
                 <label class="modal-field">Invoice number
                     <input type="text" data-po-invoice>
@@ -896,44 +902,27 @@
                 <label class="modal-field">Supplier
                     <input type="text" data-po-supplier>
                 </label>
-            </div>
-        </section>
-        <section class="po-form-section" aria-labelledby="po-items-heading">
-            <div class="po-section-heading">
-                <div><span class="po-step">2</span><h3 id="po-items-heading">Items received</h3></div>
-                <p>Compare every item and quantity with the invoice, then confirm each line.</p>
-            </div>
-            <div class="po-receipt-lines" data-po-lines aria-live="polite">
-                <p class="dash-empty">Uploaded invoice items will appear here. You can also add items manually.</p>
-            </div>
-            <button type="button" class="action-btn-secondary" data-po-add-item>Add item manually</button>
-        </section>
-        <section class="po-form-section po-additional-section" aria-labelledby="po-additional-heading">
-            <div class="po-section-heading">
-                <div><span class="po-step">3</span><h3 id="po-additional-heading">Additional details</h3></div>
-                <p>Optional</p>
-            </div>
-            <div class="po-details-grid">
-                <label class="modal-field"><span>Invoice total (₱) <small>Logged as expense</small></span>
+                <label class="modal-field"><span>Invoice total cost (₱) <small>Optional</small></span>
                     <input type="number" data-po-cost min="0" step="0.01">
                 </label>
                 <label class="modal-field"><span>Notes</span>
-                    <input type="text" data-po-notes maxlength="255" placeholder="e.g. Short 2 pcs vs invoice · accepted">
+                    <input type="text" data-po-notes maxlength="255" placeholder="e.g. Short 2 pcs vs invoice">
                 </label>
             </div>
-        </section>
+        </details>
         <p class="modal-error" data-po-error hidden></p>
+        <button type="button" class="outline-action" data-retry-pending-receipt hidden>Retry previous stock receiving</button>
         <div class="modal-actions">
             <button type="button" class="text-button" data-close-procurement>Cancel</button>
-            <button type="button" class="save-button" data-confirm-procurement>Save receipt</button>
+            <button type="button" class="save-button" data-confirm-procurement>Save Stock Receiving</button>
         </div>
     </section>
 </div>
 
 <div class="modal-backdrop" data-confirm-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-confirm type="button">×</button>
-        <h2 data-confirm-title>Confirm</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-18">
+        <button class="modal-close" data-close-confirm type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-18" data-confirm-title>Confirm</h2>
         <p class="modal-hint" data-confirm-body></p>
         <div class="modal-actions">
             <button type="button" class="text-button" data-close-confirm>Cancel</button>
@@ -943,9 +932,9 @@
 </div>
 
 <div class="modal-backdrop" data-notice-modal hidden>
-    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-notice type="button">×</button>
-        <h2 data-notice-title>Notice</h2>
+    <section class="profile-modal action-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-19">
+        <button class="modal-close" data-close-notice type="button" aria-label="Close dialog">×</button>
+        <h2 id="admin-dialog-title-19" data-notice-title>Notice</h2>
         <p data-notice-body class="modal-hint"></p>
         <div class="modal-actions">
             <button type="button" class="save-button" data-close-notice>OK</button>
@@ -955,11 +944,11 @@
 
 {{-- Profile modal --}}
 <div class="modal-backdrop" data-modal hidden>
-    <section class="profile-modal" role="dialog" aria-modal="true">
-        <button class="modal-close" data-close-modal type="button">×</button>
+    <section class="profile-modal" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title-20">
+        <button class="modal-close" data-close-modal type="button" aria-label="Close dialog">×</button>
         <div data-modal-view="menu">
             <span class="profile-avatar">{{ strtoupper(substr(auth()->user()->name, 0, 2)) }}</span>
-            <h2>{{ auth()->user()->name }}</h2>
+            <h2 id="admin-dialog-title-20">{{ auth()->user()->name }}</h2>
             <p>{{ auth()->user()->email }}</p>
             <p style="font-size:12px;color:var(--staff-muted);margin-top:4px">Role: Admin</p>
             <div class="settings-options">

@@ -115,6 +115,7 @@ Route::middleware(['auth', 'verified', 'can:admin', 'throttle:120,1'])->prefix('
     Route::post('procurement', [AdminApiController::class, 'storeRestock']);
     Route::post('procurement/{restock}/stock', [AdminApiController::class, 'stockRestock']);
     Route::post('services', [AdminApiController::class, 'storeService']);
+    Route::post('transactions/{transaction}/resolve-machine-requirements', [AdminApiController::class, 'resolveMachineRequirements']);
     Route::patch('services/{service}', [AdminApiController::class, 'updateService']);
     Route::post('machines', [AdminApiController::class, 'storeMachine']);
     Route::patch('machines/{machine}', [AdminApiController::class, 'updateMachine']);

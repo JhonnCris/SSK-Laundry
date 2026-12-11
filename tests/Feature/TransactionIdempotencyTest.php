@@ -1,0 +1,299 @@
+<?php
+
+use App\Models\AuditLog;
+use App\Models\Customer;
+use App\Models\FinanceTransaction;
+use App\Models\InventoryCategory;
+use App\Models\InventoryItem;
+use App\Models\LaundryTransaction;
+use App\Models\Machine;
+use App\Models\MachineRate;
+use App\Models\Service;
+use App\Models\TransactionMachine;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+uses(RefreshDatabase::class);
+
+it('provides the authenticated user identity for recovery isolation', function () {
+    $staff = User::factory()->create(['role' => 'staff']);
+    $this->actingAs($staff)->getJson('/ajax/staff/bootstrap')->assertOk()->assertJsonPath('user.id', $staff->id);
+});
+
+function idempotencyStaff(string $email = 'staff1@ssk.test'): User
+{
+    return User::factory()->create([
+        'role' => 'staff',
+        'email' => $email,
+    ]);
+}
+
+function idempotencyFixture(): array
+{
+    $customer = Customer::create(['name' => 'Walk-in Test', 'contact_number' => '09170000001']);
+    $service = Service::create([
+        'name' => 'Self Service Wash',
+        'base_price' => 0,
+        'is_active' => true,
+        'requires_washer' => true,
+        'requires_dryer' => false,
+    ]);
+    $washer = Machine::create([
+        'name' => 'Washer 1',
+        'type' => 'washer',
+        'size' => 'giant',
+        'status' => 'available',
+        'remaining_maintenance_uses' => 12,
+        'lifetime_usage_count' => 0,
+    ]);
+    $rate = MachineRate::query()
+        ->where('size', 'giant')
+        ->where('kind', 'wash')
+        ->first();
+    if (! $rate) {
+        $rate = MachineRate::create([
+            'size' => 'giant',
+            'kind' => 'wash',
+            'minutes' => MachineRate::WASH_MINUTES,
+            'price' => 70,
+        ]);
+    }
+    $ratePrice = (float) $rate->price;
+    $category = InventoryCategory::create(['name' => 'Detergents']);
+    $item = InventoryItem::create([
+        'inventory_category_id' => $category->id,
+        'name' => 'Ariel Sachet',
+        'unit' => 'sachet',
+        'unit_price' => 10,
+        'quantity_on_hand' => 10,
+        'low_stock_threshold' => 2,
+        'status' => 'active',
+    ]);
+
+    return compact('customer', 'service', 'washer', 'item', 'ratePrice');
+}
+
+function selfServicePayload(array $fixture, array $overrides = []): array
+{
+    $serviceAmount = $fixture['ratePrice'];
+
+    return array_merge([
+        'operation_id' => (string) Str::uuid(),
+        'customer_id' => $fixture['customer']->id,
+        'transaction_type' => 'self_service',
+        'service_id' => $fixture['service']->id,
+        'service_amount' => $serviceAmount,
+        'machines' => [
+            ['machine_id' => $fixture['washer']->id, 'minutes' => MachineRate::WASH_MINUTES],
+        ],
+        'items' => [
+            ['inventory_item_id' => $fixture['item']->id, 'quantity' => 2],
+        ],
+        'pay_later' => false,
+        'cash_tendered' => $serviceAmount + 30,
+        'total_amount' => $serviceAmount + 20,
+    ], $overrides);
+}
+
+it('persists operation metadata on initial submission and returns the original transaction on identical replay without duplicating side effects', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $payload = selfServicePayload($fixture);
+
+    $first = $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $payload)
+        ->assertOk();
+
+    $txId = $first->json('transaction.id');
+    $tx = LaundryTransaction::findOrFail($txId);
+
+    expect($tx->operation_id)->toBe($payload['operation_id'])
+        ->and((int) $tx->operation_actor_id)->toBe($staff->id)
+        ->and($tx->operation_fingerprint)->not->toBeNull();
+
+    // Clear cache to prove idempotency does not rely on temporary cache entries.
+    Cache::flush();
+
+    $replay = $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $payload)
+        ->assertOk();
+
+    expect($replay->json('transaction.id'))->toBe($txId)
+        ->and($replay->json('idempotent_replay'))->toBeTrue()
+        ->and(LaundryTransaction::count())->toBe(1)
+        ->and(FinanceTransaction::count())->toBe(1)
+        ->and(TransactionMachine::count())->toBe(1)
+        ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(8)
+        ->and(\App\Models\TransactionItem::count())->toBe(1)
+        ->and((int) $fixture['washer']->fresh()->lifetime_usage_count)->toBe(1)
+        ->and(AuditLog::where('action', 'order.created')->count())->toBe(1);
+});
+
+it('rejects a conflicting payload with 409 when reusing the same operation_id', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $opId = (string) Str::uuid();
+
+    $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', selfServicePayload($fixture, ['operation_id' => $opId]))
+        ->assertOk();
+
+    $conflicting = selfServicePayload($fixture, [
+        'operation_id' => $opId,
+        'items' => [['inventory_item_id' => $fixture['item']->id, 'quantity' => 3]],
+        'total_amount' => $fixture['ratePrice'] + 30,
+        'cash_tendered' => $fixture['ratePrice'] + 30,
+    ]);
+
+    $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $conflicting)
+        ->assertStatus(409);
+
+    expect(LaundryTransaction::count())->toBe(1)
+        ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(8);
+});
+
+it('replays an authorized operation after inventory and service availability change', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $payload = selfServicePayload($fixture);
+    $id = $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk()->json('transaction.id');
+    $fixture['item']->update(['status' => 'archived', 'unit_price' => 99]);
+    $fixture['service']->update(['is_active' => false, 'requires_washer' => false]);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk()
+        ->assertJsonPath('transaction.id', $id)->assertJsonPath('idempotent_replay', true);
+    expect(LaundryTransaction::count())->toBe(1);
+});
+
+it('rejects missing or invalid operation_id with 422', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+
+    $missing = selfServicePayload($fixture);
+    unset($missing['operation_id']);
+
+    $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $missing)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('operation_id');
+
+    $tooShort = selfServicePayload($fixture, ['operation_id' => 'short-123']);
+    $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $tooShort)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('operation_id');
+
+    $badChars = selfServicePayload($fixture, ['operation_id' => 'invalid operation id with spaces!']);
+    $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $badChars)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('operation_id');
+});
+
+it('rejects unauthorized replay by a different staff actor with 403', function () {
+    $staffA = idempotencyStaff('staffa@ssk.test');
+    $staffB = idempotencyStaff('staffb@ssk.test');
+    $fixture = idempotencyFixture();
+    $payload = selfServicePayload($fixture);
+
+    $this->actingAs($staffA)
+        ->postJson('/ajax/staff/transactions', $payload)
+        ->assertOk();
+
+    $this->actingAs($staffB)
+        ->postJson('/ajax/staff/transactions', $payload)
+        ->assertStatus(403);
+
+    expect(LaundryTransaction::count())->toBe(1);
+});
+
+it('does not disclose a transaction if a stored actor number collides with another user', function () {
+    $staffA = idempotencyStaff('collisiona@ssk.test');
+    $staffB = idempotencyStaff('collisionb@ssk.test');
+    $fixture = idempotencyFixture();
+    $payload = selfServicePayload($fixture);
+    $id = $this->actingAs($staffA)->postJson('/ajax/staff/transactions', $payload)->assertOk()->json('transaction.id');
+    LaundryTransaction::whereKey($id)->update(['operation_actor_id' => $staffB->id]);
+    $this->actingAs($staffB)->postJson('/ajax/staff/transactions', $payload)->assertStatus(409)->assertJsonMissingPath('transaction');
+});
+
+it('allows retry with the same operation_id after a failed transaction rollback', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $opId = (string) Str::uuid();
+    $payload = selfServicePayload($fixture, ['operation_id' => $opId]);
+
+    FinanceTransaction::creating(fn () => throw new RuntimeException('Simulated payment failure'));
+    try {
+        $this->actingAs($staff)
+            ->postJson('/ajax/staff/transactions', $payload)
+            ->assertStatus(500);
+    } finally {
+        FinanceTransaction::flushEventListeners();
+    }
+
+    expect(LaundryTransaction::count())->toBe(0)
+        ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(10);
+
+    $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $payload)
+        ->assertOk();
+
+    expect(LaundryTransaction::count())->toBe(1)
+        ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(8);
+});
+
+it('allows two legitimate independent submissions with identical transaction details and distinct operation_ids', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+
+    $first = $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', selfServicePayload($fixture, ['operation_id' => (string) Str::uuid()]))
+        ->assertOk();
+
+    $second = $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', selfServicePayload($fixture, ['operation_id' => (string) Str::uuid()]))
+        ->assertOk();
+
+    expect($second->json('transaction.id'))->not->toBe($first->json('transaction.id'))
+        ->and(LaundryTransaction::count())->toBe(2)
+        ->and(FinanceTransaction::count())->toBe(2)
+        ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(6);
+});
+
+it('rolls back the entire transaction when the required order.created audit write fails and allows safe retry', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $opId = (string) Str::uuid();
+    $payload = selfServicePayload($fixture, ['operation_id' => $opId]);
+
+    AuditLog::creating(fn () => throw new RuntimeException('Simulated audit failure'));
+    try {
+        $this->actingAs($staff)
+            ->postJson('/ajax/staff/transactions', $payload)
+            ->assertStatus(500);
+    } finally {
+        AuditLog::flushEventListeners();
+    }
+
+    expect(LaundryTransaction::count())->toBe(0)
+        ->and(FinanceTransaction::count())->toBe(0)
+        ->and(TransactionMachine::count())->toBe(0)
+        ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(10)
+        ->and((int) $fixture['washer']->fresh()->lifetime_usage_count)->toBe(0)
+        ->and(AuditLog::where('action', 'order.created')->count())->toBe(0);
+
+    $this->actingAs($staff)
+        ->postJson('/ajax/staff/transactions', $payload)
+        ->assertOk();
+
+    expect(LaundryTransaction::count())->toBe(1)
+        ->and(FinanceTransaction::count())->toBe(1)
+        ->and(TransactionMachine::count())->toBe(1)
+        ->and((int) $fixture['item']->fresh()->quantity_on_hand)->toBe(8)
+        ->and((int) $fixture['washer']->fresh()->lifetime_usage_count)->toBe(1)
+        ->and(AuditLog::where('action', 'order.created')->count())->toBe(1);
+});

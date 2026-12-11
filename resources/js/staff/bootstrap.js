@@ -133,14 +133,15 @@ export function renderStaffLists(app, data) {
                       const forwardBtn = next
                           ? `<button type="button" class="queue-action-btn${next === 'claimed' ? ' is-danger' : ''}" data-set-status="${tx.id}" data-next-status="${next}" data-transaction-type="${esc(tx.transaction_type)}" data-machine-usage-count="${tx.machine_usages?.length || 0}"${next === 'claimed' && unpaid ? ` data-unpaid-total="${esc(tx.total_amount)}"` : ''} title="Move to next status">Mark ${statusLabel(next)} →</button>`
                           : '';
-                      const planBtn = tx.transaction_type === 'drop_off' && ['pending', 'processing'].includes(tx.status)
-                          ? `<button type="button" class="queue-undo-btn" data-correct-machine-plan="${tx.id}" title="Add or correct machines before Ready">${tx.machine_usages?.some((usage) => Number(usage.planned_usage_count || 0) > 0) ? 'Correct machines' : 'Add machines'}</button>`
-                          : '';
                       const undoBtn = prev
                           ? `<button type="button" class="queue-undo-btn" data-set-status="${tx.id}" data-next-status="${prev}" data-undo="1" title="Undo last status change">Undo → ${statusLabel(prev)}</button>`
                           : '';
                       const cancelBtn = `<button type="button" class="queue-cancel-btn" data-cancel-order="${tx.id}" title="Cancel this order and return its stock">Cancel order</button>`;
-                      const actions = `${forwardBtn}${planBtn}${undoBtn}${cancelBtn}`;
+                      const requiredTypes = [...(tx.requires_washer_snapshot ? ['washer'] : []), ...(tx.requires_dryer_snapshot ? ['dryer'] : [])];
+                      const plannedTypes = (tx.machine_usages || []).filter((usage) => Number(usage.planned_usage_count || 0) > 0 || Number(usage.usage_count || 0) > 0).map((usage) => usage.machine?.type || data.machines?.find((machine) => Number(machine.id) === Number(usage.machine_id))?.type);
+                      const missingMachinePlan = tx.transaction_type === 'drop_off' && ['pending', 'processing'].includes(tx.status) && requiredTypes.some((type) => !plannedTypes.includes(type));
+                      const recoveryBtn = missingMachinePlan ? `<button type="button" class="queue-undo-btn" data-correct-machine-plan="${tx.id}">Select missing machine</button>` : '';
+                      const actions = `${forwardBtn}${recoveryBtn}${undoBtn}${cancelBtn}`;
                       return `<div class="order-row"><strong>${esc(basket)}</strong><span>${esc(cust)}${unpaidBadge}</span><span>${esc(svc)}${machine}</span><span><em class="status ${statusClass(tx.status)}">${statusLabel(tx.status)}</em></span><span class="queue-action-cell">${actions}</span></div>`;
                   })
                   .join('')
@@ -148,6 +149,12 @@ export function renderStaffLists(app, data) {
     }
 
     const cr = app.querySelector('[data-customer-rows]');
+    const quickList = app.querySelector('[data-quick-customer-list]');
+    if (quickList) {
+        quickList.innerHTML = (data.customers || [])
+            .map((c) => `<option value="${esc(c.name)}"></option>`)
+            .join('');
+    }
     if (cr) {
         const list = data.customers || [];
         cr.innerHTML = list.length
@@ -227,6 +234,7 @@ export function loadStaffBootstrap(app, updateFn) {
     return api('/ajax/staff/bootstrap')
         .then((data) => {
             app._bootstrap = data;
+            document.dispatchEvent(new CustomEvent('staff:bootstrap-loaded'));
             const snackList = app.querySelector('[data-snack-list]');
             if (snackList) {
                 const snacks = data.snacks || [];
@@ -235,8 +243,8 @@ export function loadStaffBootstrap(app, updateFn) {
                           .map(
                               (snack) =>
                                   `<div class="add-on" data-item-id="${snack.id}" data-price="${snack.unit_price}">
-                                    <div><strong>${esc(snack.name)}</strong><small>₱${snack.unit_price} · ${esc(snack.unit)} · ${snack.quantity_on_hand} stock</small></div>
-                                    <div class="quantity-control"><button data-decrease type="button">−</button><output>0</output><button data-increase type="button">+</button></div>
+                                    <div><strong>${esc(snack.name)}</strong><small>₱${snack.unit_price} per ${esc(snack.unit)} · ${snack.quantity_on_hand} in stock</small></div>
+                                    <div class="quantity-control"><button data-decrease type="button" aria-label="Decrease ${esc(snack.name)} quantity">−</button><output aria-label="${esc(snack.name)} quantity (VOL)">0</output><button data-increase type="button" aria-label="Increase ${esc(snack.name)} quantity">+</button></div>
                                   </div>`
                           )
                           .join('')
@@ -258,12 +266,15 @@ export function loadStaffBootstrap(app, updateFn) {
             });
             app.querySelectorAll('[data-service-price][data-pricing="flat"]').forEach((select) => {
                 if (!(data.services || []).length) return;
-                select.innerHTML = '<option value="0" data-none="1">None (snacks &amp; drinks only)</option>';
+                select.innerHTML = select.closest('[data-workflow="self_service"]') ? '<option value="0" data-none="1">Choose a service</option>' : '<option value="0" data-none="1">None (snacks &amp; drinks only)</option>';
                 data.services.forEach((svc) => {
                     const o = document.createElement('option');
                     o.value = String(svc.base_price);
                     o.dataset.serviceId = String(svc.id);
-                    o.textContent = `${svc.name} · ₱${svc.base_price}`;
+                    o.dataset.requiresWasher = svc.requires_washer ? '1' : '0';
+                    o.dataset.requiresDryer = svc.requires_dryer ? '1' : '0';
+                    o.disabled = svc.requires_washer == null || svc.requires_dryer == null;
+                    o.textContent = `${svc.name} · ₱${svc.base_price}${o.disabled ? ' — Service requires administrator configuration.' : ''}`;
                     select.appendChild(o);
                 });
             });
@@ -276,6 +287,7 @@ export function loadStaffBootstrap(app, updateFn) {
                     o.value = String(svc.rate_per_kg);
                     o.dataset.rate = String(svc.rate_per_kg);
                     o.dataset.serviceId = String(svc.id);
+                    o.disabled = svc.requires_washer == null || svc.requires_dryer == null;
                     o.dataset.serviceName = svc.name;
                     o.textContent = `${svc.name} · ₱${Number(svc.rate_per_kg)} / kg`;
                     select.appendChild(o);

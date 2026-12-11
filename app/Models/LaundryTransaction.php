@@ -48,6 +48,8 @@ class LaundryTransaction extends Model
             'cash_tendered' => 'decimal:2',
             'change_given' => 'decimal:2',
             'load_weight_kg' => 'decimal:2',
+            'requires_washer_snapshot' => 'boolean',
+            'requires_dryer_snapshot' => 'boolean',
         ];
     }
 

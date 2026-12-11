@@ -22,7 +22,7 @@ it('blocks staff from adding customers or transactions until they clock in, and 
     $user = offDutyStaff();
     Staff::create(['name' => $user->name, 'email' => $user->email, 'password' => 'x', 'role' => 'staff']);
     $customer = ['first_name' => 'Ana', 'last_name' => 'Reyes', 'contact_number' => '0917'];
-    $serviceId = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true])->id;
+    $serviceId = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false])->id;
     $sale = fn () => [
         'customer_id' => Customer::create(['name' => 'Walk In', 'contact_number' => '0900'])->id,
         'transaction_type' => 'drop_off',
@@ -31,11 +31,11 @@ it('blocks staff from adding customers or transactions until they clock in, and 
     ];
 
     $this->actingAs($user)->postJson('/ajax/staff/customers', $customer)->assertForbidden();
-    $this->actingAs($user)->postJson('/ajax/staff/transactions', $sale())->assertForbidden();
+    $this->actingAs($user)->postJson('/ajax/staff/transactions', $sale() + ['operation_id' => (string) \Illuminate\Support\Str::uuid()])->assertForbidden();
 
     $this->actingAs($user)->postJson('/ajax/staff/attendance/clock-in')->assertOk();
     $this->actingAs($user)->postJson('/ajax/staff/customers', $customer)->assertCreated();
-    $this->actingAs($user)->postJson('/ajax/staff/transactions', $sale())->assertOk();
+    $this->actingAs($user)->postJson('/ajax/staff/transactions', $sale() + ['operation_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 
     $this->actingAs($user)->postJson('/ajax/staff/attendance/clock-out')->assertOk();
     $this->actingAs($user)->postJson('/ajax/staff/customers', $customer)->assertForbidden();

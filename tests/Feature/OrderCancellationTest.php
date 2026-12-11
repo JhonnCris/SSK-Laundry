@@ -3,6 +3,7 @@
 use App\Models\Customer;
 use App\Models\InventoryCategory;
 use App\Models\LaundryTransaction;
+use App\Models\Service;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,6 +22,7 @@ function paidOrder(User $staff, int $quantity = 2): array
     $customer = Customer::create(['name' => 'Cancel Me', 'contact_number' => '0911']);
 
     test()->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
         'customer_id' => $customer->id,
         'transaction_type' => 'drop_off',
         'service_amount' => 0,
@@ -95,6 +97,7 @@ it('sells snacks and drinks without laundry: no queue entry, no basket, still co
 
     $customer = Customer::first();
     $this->actingAs($staff)->postJson('/ajax/staff/transactions', [
+        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
         'customer_id' => $customer->id, 'transaction_type' => 'drop_off', 'service_amount' => 0,
         'total_amount' => 0, 'cash_tendered' => 0,
     ])->assertStatus(422);
@@ -152,18 +155,19 @@ it('records a self-service sale without machine progress tracking', function () 
     $staff = User::factory()->create(['role' => 'staff']);
     $customer = Customer::create(['name' => 'Wash Day', 'contact_number' => '0922']);
     $machineId = DB::table('machines')->insertGetId(['name' => 'Washer 9', 'type' => 'washer', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
+    $service = Service::create(['name' => 'Test wash', 'base_price' => 65, 'is_active' => true, 'requires_washer' => true, 'requires_dryer' => false]);
 
     $payload = [
-        'customer_id' => $customer->id, 'transaction_type' => 'self_service', 'machines' => [['machine_id' => $machineId]],
+        'customer_id' => $customer->id, 'transaction_type' => 'self_service', 'service_id' => $service->id, 'machines' => [['machine_id' => $machineId]],
         'service_amount' => 65, 'total_amount' => 65, 'cash_tendered' => 100,
     ];
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk();
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload + ['operation_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 
     $machine = collect($this->actingAs($staff)->getJson('/ajax/staff/bootstrap')->json('machines'))->firstWhere('id', $machineId);
     expect($machine['status'])->toBe('available')
         ->and($machine)->not->toHaveKey('current_order');
 
-    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk();
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload + ['operation_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
     $this->actingAs($staff)->patchJson("/ajax/staff/machines/{$machineId}/status", ['status' => 'maintenance'])->assertNotFound();
 
     $order = LaundryTransaction::first();

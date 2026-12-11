@@ -6,13 +6,14 @@ export function createModals() {
     const focusOrigins = new WeakMap();
     const modalStack = [];
     const focusableSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+    const focusableIn = (modal) => [...modal.querySelectorAll(focusableSelector)]
+        .filter((element) => element instanceof HTMLElement && !element.closest('[hidden]') && element.getClientRects().length > 0);
 
     document.addEventListener('keydown', (event) => {
         if (event.key !== 'Tab') return;
         const activeModal = modalStack.at(-1);
         if (!activeModal || activeModal.hidden) return;
-        const focusable = [...activeModal.querySelectorAll(focusableSelector)]
-            .filter((element) => element instanceof HTMLElement && !element.closest('[hidden]'));
+        const focusable = focusableIn(activeModal);
         if (!focusable.length) {
             event.preventDefault();
             return;
@@ -47,7 +48,7 @@ export function createModals() {
         el.style.pointerEvents = 'auto';
         el.style.visibility = 'visible';
         requestAnimationFrame(() => {
-            const focusTarget = el.querySelector('[autofocus], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+            const focusTarget = focusableIn(el).find((element) => element.hasAttribute('autofocus')) || focusableIn(el)[0];
             if (focusTarget instanceof HTMLElement) focusTarget.focus();
         });
     };
@@ -55,6 +56,7 @@ export function createModals() {
     const hideModal = (target) => {
         const el = target instanceof HTMLElement ? target : document.querySelector(target);
         if (!el) return;
+        if (el.dataset.requestPending === 'true') return false;
         el.hidden = true;
         el.setAttribute('hidden', '');
         el.style.display = 'none';
@@ -62,6 +64,7 @@ export function createModals() {
         if (stackIndex >= 0) modalStack.splice(stackIndex, 1);
         const focusOrigin = focusOrigins.get(el);
         if (focusOrigin?.isConnected) focusOrigin.focus();
+        return true;
     };
 
     /** type: "info" (blue), "success" (green) or "error" (red) colours and labels the dialog. */

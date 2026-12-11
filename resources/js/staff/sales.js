@@ -28,7 +28,7 @@ export function loadSales(app) {
             rows.innerHTML = transactions.length
                 ? transactions.map((transaction) => {
                       const id = Number(transaction.id);
-                      const customer = transaction.customer?.name || '—';
+                      const customer = transaction.customer?.name || transaction.customer?.first_name || '—';
                       return `<div class="order-row sale-row" data-sale-row>
                           <strong>#${id}</strong><span>${esc(saleDate(transaction.created_at))}</span><span>${esc(customer)}</span>
                           <span><em class="status ${transaction.payment_status === 'paid' ? 'ready' : 'pending'}">${esc(transaction.payment_status || transaction.status)}</em></span>
@@ -65,7 +65,7 @@ function receiptHtml(transaction, app) {
     const shop = shopInfo(app);
     const escValue = esc;
     const service = transaction.service?.name || (transaction.transaction_type === 'self_service' ? 'Self Service' : 'Drop off');
-    const customer = transaction.customer?.name || '—';
+    const customer = transaction.customer?.name || transaction.customer?.first_name || '—';
     const staff = transaction.handled_by?.name || 'Staff';
     const createdAt = new Date(transaction.created_at || Date.now());
     const readyAt = new Date(createdAt);
@@ -99,10 +99,10 @@ function receiptHtml(transaction, app) {
     return `<div class="receipt">
         <div class="receipt-brand"><strong>${escValue(shop.name)}</strong><small>${escValue(shop.address || shop.tagline)}</small></div><hr>
         <div class="receipt-order"><strong>Order #${escValue(transaction.id)}</strong><span>${escValue(saleDate(transaction.created_at))}</span></div>
-        <div class="receipt-meta-grid"><span>Customer</span><strong>${escValue(customer)}</strong><span>Cashier</span><strong>${escValue(staff)}</strong></div><hr>
+        <div class="receipt-meta-grid"><span>Customer</span><strong>${escValue(customer)}</strong><span>Staff</span><strong>${escValue(staff)}</strong></div><hr>
         <table class="receipt-lines">${lines.join('')}</table><hr>
         <table class="receipt-totals"><tr class="receipt-grand"><td>Total</td><td>${money(transaction.total_amount)}</td></tr>
-        <tr><td>Cash</td><td>${money(transaction.cash_tendered)}</td></tr><tr><td>Change</td><td>${money(transaction.change_given)}</td></tr></table>
+        <tr><td>Cash tendered</td><td>${money(transaction.cash_tendered)}</td></tr><tr><td>Change</td><td>${money(transaction.change_given)}</td></tr></table>
         <div class="receipt-paid">${escValue(transaction.payment_status || 'PAID').toUpperCase()}</div>
         ${transaction.transaction_type === 'drop_off' && !['claimed', 'cancelled'].includes(transaction.status) ? `<div class="receipt-ready"><strong>Ready: ${escValue(readyAt.toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }))}</strong><span>Please bring this receipt at pickup and claim within ${shop.claimDays} days.</span></div>` : ''}
         <p class="receipt-footer">Thank you for choosing ${escValue(shop.name)}!</p>

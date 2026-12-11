@@ -82,7 +82,8 @@ export function handleQueueClick(t, e, ctx) {
     const correctPlan = t.closest('[data-correct-machine-plan]');
     if (correctPlan) {
         e.preventDefault();
-        const order = (app._activeLaundry || []).find((transaction) => Number(transaction.id) === Number(correctPlan.dataset.correctMachinePlan));
+        const orderList = app._activeLaundry || app._bootstrap?.active_laundry || [];
+        const order = orderList.find((transaction) => Number(transaction.id) === Number(correctPlan.dataset.correctMachinePlan));
         const rows = document.querySelector('[data-correct-machine-rows]');
         if (!order || !rows) return true;
         const plans = new Map((order.machine_usages || []).filter((usage) => Number(usage.usage_count) === 0 && Number(usage.planned_usage_count || 0) > 0).map((usage) => [Number(usage.machine_id), Number(usage.planned_usage_count)]));

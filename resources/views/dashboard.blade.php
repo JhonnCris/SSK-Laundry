@@ -21,10 +21,14 @@
 <button class="staff-user" data-profile type="button"><span>{{ strtoupper(substr(auth()->user()->name, 0, 2)) }}</span><div><strong>{{ auth()->user()->name }}</strong><small>Staff account · Manage</small></div><i>⌄</i></button>
 </aside>
 <section class="staff-workspace"><header class="mobile-staff-header"><button data-sidebar-toggle type="button" aria-label="Open navigation">☰</button><strong>SSK Laba Dami</strong></header>
-<section class="prototype-panel" data-panel="transactions"><div class="page-intro"><div><p class="eyebrow">Transaction record</p><h1>New transaction</h1><p>Record the customer, laundry, machines, products, and payment in one place.</p></div></div><div class="transaction-layout"><div class="transaction-main"><section class="staff-card customer-card transaction-stage">
+<section class="prototype-panel" data-panel="transactions"><div class="page-intro"><div><p class="eyebrow">Transaction logbook</p><h1>Record transaction</h1><p>Fill in the customer, service, machines, products, and payment in order.</p></div></div><div class="transaction-layout logbook-layout"><div class="transaction-main"><section class="staff-card customer-card transaction-stage">
 <div class="customer-context" data-customer-context>
     <div class="customer-context-empty" data-customer-empty>
-        <p><strong>Select a customer first.</strong> Open <button type="button" class="text-button" data-screen="customers">Customers</button>, then choose <em>Do Laundry</em> or add a customer.</p>
+        <label class="field">
+            <span class="field-label">Customer name</span>
+            <input type="text" data-quick-customer-name list="quick-customer-list" placeholder="Enter or search customer name" autocomplete="off">
+            <datalist id="quick-customer-list" data-quick-customer-list></datalist>
+        </label>
     </div>
     <div class="customer-context-selected" data-customer-selected hidden>
         <div>
@@ -83,6 +87,7 @@
 </section>
 </div>
 <div data-workflow="self_service" hidden>
+<label class="field"><span class="field-label">Service type</span><select data-service-price data-pricing="flat"><option value="0" data-none="1">Choose a service</option></select></label>
 <div class="machine-picker" data-machine-picker><p class="dash-empty is-loading">Loading machines…</p></div>
 <div class="machine-total" data-machine-total hidden></div>
 <div class="form-grid workflow-bottom field-align">
@@ -102,10 +107,10 @@
 <p class="kg-price-preview" data-kg-preview hidden>Machine charge: <strong>—</strong></p>
 </div>
 </section>
-<section class="staff-card add-ons-card transaction-stage"><div class="section-heading"><div><h2>Products &amp; supplies <small>(optional)</small></h2><p>Add only items sold with this transaction.</p></div><button class="text-button" data-clear-items type="button">Clear items</button></div><div class="add-on-list" data-snack-list><p class="dash-empty is-loading" style="padding:8px 0;margin:0">Loading priced items from inventory…</p></div></section></div><aside class="transaction-summary"><section class="summary-card">
+<section class="staff-card add-ons-card transaction-stage"><div class="section-heading"><div><h2>Products sold separately <small>(optional)</small></h2><p>Choose quantities (VOL) for items sold, including bags.</p></div><button class="text-button" data-clear-items type="button">Clear items</button></div><div class="add-on-list" data-snack-list><p class="dash-empty is-loading" style="padding:8px 0;margin:0">Loading priced items from inventory…</p></div></section></div><aside class="transaction-summary"><section class="summary-card">
 <div class="summary-top">
-    <p data-summary-title>Order review</p>
-    <p class="summary-empty" data-summary-empty>Nothing recorded yet. Choose a service or add counter items to see a summary.</p>
+    <p data-summary-title>Transaction total &amp; payment</p>
+    <p class="summary-empty" data-summary-empty>Nothing recorded yet. Choose a service or add products to see the total.</p>
     <dl data-summary-service-block hidden>
         <div data-row-basket><dt>Basket tag</dt><dd data-summary-tag>—</dd></div>
         <div data-row-service><dt>Service</dt><dd data-summary-service>—</dd></div>
@@ -120,13 +125,22 @@
     <legend>Payment status</legend>
     <label><input type="radio" name="inline-payment-mode" value="now" data-inline-payment-mode checked> Paid now</label>
     <label data-inline-pay-later><input type="radio" name="inline-payment-mode" value="later" data-inline-payment-mode> Pay upon retrieval</label>
-    <label data-inline-cash-field>Cash received<input type="number" data-inline-payment-cash min="0" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+    <label data-inline-cash-field>Cash tendered by customer<input type="number" data-inline-payment-cash min="0" step="0.01" inputmode="decimal" placeholder="0.00"></label>
     <p class="field-hint" data-inline-change hidden>Change: <strong>₱0.00</strong></p>
 </fieldset>
 <button class="save-button" data-save type="button" disabled>Save transaction</button>
 </section>
 <details class="notes-card"><summary>Notes <small>(optional)</small></summary><label><textarea placeholder="Special requests, stains, or payment note..."></textarea></label></details>
 <p class="save-notice" data-save-notice aria-live="polite"></p>
+<div class="post-save-toast" data-post-save-banner role="status" aria-live="polite" hidden>
+    <span class="post-save-icon" aria-hidden="true">✓</span>
+    <div class="post-save-copy">
+        <strong>Transaction saved successfully.</strong>
+        <span data-post-save-text>Order #—</span>
+    </div>
+    <button type="button" class="outline-action" data-open-saved-receipt>Print receipt</button>
+    <button type="button" class="post-save-dismiss" data-dismiss-saved-banner aria-label="Dismiss notification">×</button>
+</div>
 </aside></div></section>
 <div class="modal-backdrop" data-history-modal hidden>
 <section class="profile-modal action-modal history-modal" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
@@ -155,7 +169,7 @@
     <label><input type="radio" name="payment-mode" value="later" data-payment-mode="later"><span><strong>Pay later upon receiving</strong><small>Collect payment when the customer picks up the laundry.</small></span></label>
 </fieldset>
 <label class="modal-field">Amount due<input type="text" data-payment-due readonly></label>
-<label class="modal-field" data-payment-cash-field>Cash received<input type="number" data-payment-cash min="0" step="0.01" placeholder="0.00" inputmode="decimal"></label>
+<label class="modal-field" data-payment-cash-field>Cash tendered by customer<input type="number" data-payment-cash min="0" step="0.01" placeholder="0.00" inputmode="decimal"></label>
 <div class="payment-change" data-payment-change-row hidden>
     <span>Change</span>
     <strong data-payment-change>₱0.00</strong>
@@ -351,7 +365,7 @@
     <div data-customer-rows></div>
 </section>
 </section>
-<section class="prototype-panel" data-panel="maintenance"><div class="page-intro"><div><h1>Machine cleaning</h1><p>Record actual cleaning after it is done. Uses count machine use, not time.</p></div></div><section class="staff-card full-card table-card"><div class="order-row order-head"><span>Machine</span><span>Lifetime uses</span><span>Cleaning status</span><span>Action</span></div><div data-maintenance-rows></div></section></section>
+<section class="prototype-panel" data-panel="maintenance"><div class="page-intro"><div><h1>Machine cleaning</h1><p>Record actual cleaning after it is done. Uses count machine use, not time.</p></div></div><section class="staff-card full-card table-card"><div class="order-row order-head"><span>Machine</span><span>Uses since cleaning</span><span>Cleaning status</span><span>Action</span></div><div data-maintenance-rows></div></section></section>
 <section class="prototype-panel" data-panel="inventory"><div class="page-intro"><div><p class="eyebrow">Stock overview</p><h1>Inventory Tracking</h1><p>View stock levels and archive damaged, spoiled, or expired items. New stock is added by Admin through Procurement.</p></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap">
 <button class="action-btn-secondary" type="button" data-open-archive title="Mark stock as expired, spoiled, or damaged">Archive item →</button>
@@ -393,8 +407,8 @@
     <div><strong>Clock in to start your shift</strong><p>Manage Customer and Transactions stay locked until you clock in. After you clock out they lock again.</p></div>
 </section>
 <section class="staff-card duty-banner is-ready" data-duty-guide hidden>
-    <div><strong>You are on duty</strong><p>Next step: open Manage Customer, find or add the customer, then start their laundry or purchase.</p></div>
-    <button class="action-btn-primary" type="button" data-guide-customers>Go to Manage Customer →</button>
+    <div><strong>You are on duty</strong><p>Record a transaction and find or add the customer on the same form.</p></div>
+    <button class="action-btn-primary" type="button" data-screen="transactions">Record transaction →</button>
 </section>
 <div class="metric-grid">
     <article class="metric-kpi" role="button" tabindex="0" data-metric-jump="[data-attendance-rows]" title="Show your recent attendance"><span>Status today</span><strong data-att-status>—</strong><small data-att-status-sub>Not clocked in</small></article>
