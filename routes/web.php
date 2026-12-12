@@ -88,6 +88,7 @@ Route::middleware(['auth', 'verified', 'staff.access', 'throttle:120,1'])->prefi
     Route::get('bill-payment-options', [StaffApiController::class, 'billPaymentOptions']);
     Route::post('bill-statements/{statement}/payments', [StaffApiController::class, 'recordBillPayment']);
     Route::get('history', [StaffApiController::class, 'history']);
+    Route::get('historical-records', [StaffApiController::class, 'historicalRecords']);
     Route::post('transactions/{transaction}/receipt-email', [StaffApiController::class, 'sendReceiptEmail']);
 });
 
@@ -97,6 +98,7 @@ Route::middleware(['auth', 'verified', 'staff.access', 'throttle:120,1'])->prefi
 Route::middleware(['auth', 'verified', 'can:admin', 'throttle:120,1'])->prefix('ajax/admin')->group(function () {
     Route::get('bootstrap', [AdminApiController::class, 'bootstrap']);
     Route::get('transactions/{transaction}', [AdminApiController::class, 'showTransaction']);
+    Route::get('historical-records/{historicalRecord}', [AdminApiController::class, 'showHistoricalRecord']);
     Route::post('exports', [AdminApiController::class, 'logExport']);
     Route::post('notifications/{notification}/read', [AdminApiController::class, 'readNotification']);
     Route::post('inventory', [AdminApiController::class, 'storeInventoryItem']);

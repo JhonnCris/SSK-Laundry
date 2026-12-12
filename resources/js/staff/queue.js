@@ -3,6 +3,9 @@
  */
 import { api, esc, paginate } from './core.js';
 
+let historyMode = 'live';
+let historicalPage = 1;
+
 export function statusLabel(st) {
     const map = {
         pending: 'Pending',
@@ -40,6 +43,60 @@ function renderHistory(orders) {
     paginate(box, { reset: true });
 }
 
+function historyHeadings(date, record, customer, service) {
+    document.querySelector('[data-history-head-date]').textContent = date;
+    document.querySelector('[data-history-head-record]').textContent = record;
+    document.querySelector('[data-history-head-customer]').textContent = customer;
+    document.querySelector('[data-history-head-service]').textContent = service;
+}
+
+function renderHistoricalHistory(payload) {
+    const box = document.querySelector('[data-history-rows]');
+    if (!box) return;
+    historyHeadings('Business date', 'Record', 'Customer', 'Services');
+    box.innerHTML = payload.records.length
+        ? payload.records.map((record) => `<div class="history-row"><span>${esc(record.historical_date)}</span><strong>Historical</strong><span>Not recorded</span><span>${esc(record.service_summary)}</span><span class="num">${new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(record.recorded_total) || 0)}</span></div>`).join('')
+        : '<div class="history-row"><span style="grid-column:1/-1;color:var(--staff-muted)">No historical records match this date range.</span></div>';
+    const summary = document.querySelector('[data-historical-summary]');
+    if (summary) summary.textContent = `${payload.summary.record_count} verified historical records · ${new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(payload.summary.recorded_total) || 0)}. These values are separate from operational cash collections.`;
+    const pager = document.querySelector('[data-historical-pager]');
+    const status = document.querySelector('[data-historical-page-status]');
+    if (pager && status) {
+        pager.hidden = false;
+        status.textContent = `Page ${payload.pagination.current_page} of ${payload.pagination.last_page}`;
+        pager.querySelector('[data-historical-page="previous"]').disabled = payload.pagination.current_page <= 1;
+        pager.querySelector('[data-historical-page="next"]').disabled = payload.pagination.current_page >= payload.pagination.last_page;
+    }
+}
+
+function loadHistoricalHistory(page = 1) {
+    historicalPage = page;
+    const params = new URLSearchParams({ page: String(page) });
+    const from = document.querySelector('[data-historical-from]')?.value;
+    const to = document.querySelector('[data-historical-to]')?.value;
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    return api(`/ajax/staff/historical-records?${params.toString()}`).then(renderHistoricalHistory);
+}
+
+function setHistoryMode(mode) {
+    historyMode = mode;
+    document.querySelectorAll('[data-history-tab]').forEach((tab) => {
+        const active = tab.dataset.historyTab === mode;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', String(active));
+    });
+    const historical = mode === 'historical';
+    document.querySelector('[data-history-search]').hidden = historical;
+    document.querySelector('[data-historical-filters]').hidden = !historical;
+    document.querySelector('[data-historical-summary]').hidden = !historical;
+    document.querySelector('[data-historical-pager]').hidden = !historical;
+    document.querySelector('[data-history-hint]').textContent = historical ? 'Verified source values only. Customer, payment, staff, and lifecycle data were not recorded.' : 'Every order already marked as claimed, newest first.';
+    if (historical) return loadHistoricalHistory();
+    historyHeadings('Claimed', 'Order', 'Customer', 'Service');
+    return api('/ajax/staff/history').then((r) => renderHistory(r.orders || []));
+}
+
 /** One short sentence describing what happened to the customer notification. */
 function notifyText(n) {
     if (!n) return '';
@@ -49,7 +106,7 @@ function notifyText(n) {
 }
 
 export function handleHistorySearch(t) {
-    if (!t.matches('[data-history-search]')) return false;
+    if (!t.matches('[data-history-search]') || historyMode !== 'live') return false;
     clearTimeout(t._debounce);
     t._debounce = setTimeout(() => {
         const q = (t.value || '').toLowerCase().trim();
@@ -69,9 +126,25 @@ export function handleQueueClick(t, e, ctx) {
         const search = document.querySelector('[data-history-search]');
         if (search) search.value = '';
         showModal('[data-history-modal]');
-        api('/ajax/staff/history')
-            .then((r) => renderHistory(r.orders || []))
+        setHistoryMode('live')
             .catch((ex) => openError('History', ex));
+        return true;
+    }
+    const historyTab = t.closest('[data-history-tab]');
+    if (historyTab) {
+        e.preventDefault();
+        setHistoryMode(historyTab.dataset.historyTab).catch((ex) => openError('History', ex));
+        return true;
+    }
+    if (t.closest('[data-apply-historical-dates]')) {
+        e.preventDefault();
+        loadHistoricalHistory().catch((ex) => openError('Historical records', ex));
+        return true;
+    }
+    const historicalPageButton = t.closest('[data-historical-page]');
+    if (historicalPageButton) {
+        e.preventDefault();
+        loadHistoricalHistory(historicalPage + (historicalPageButton.dataset.historicalPage === 'next' ? 1 : -1)).catch((ex) => openError('Historical records', ex));
         return true;
     }
     if (t.closest('[data-close-history]')) {

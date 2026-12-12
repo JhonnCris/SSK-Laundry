@@ -2190,6 +2190,14 @@ button.outline-action:hover,
 .history-row[hidden] { display: none !important; }
 .history-row.history-head { position: sticky; top: 0; background: #f3f6f2; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--staff-muted); font-weight: 700; }
 .history-row .num { text-align: right; }
+.history-tabs, .history-filters, .history-server-pager { display: flex; align-items: center; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.history-filters[hidden], .history-server-pager[hidden] { display: none; }
+.history-tab { border: 1px solid var(--staff-border); background: #fff; color: var(--staff-muted); border-radius: 999px; padding: 7px 12px; font: inherit; font-size: .82rem; cursor: pointer; }
+.history-tab.is-active { background: var(--staff-primary, #1a4d3e); color: #fff; border-color: var(--staff-primary, #1a4d3e); }
+.history-filters label { display: grid; gap: 3px; color: var(--staff-muted); font-size: .75rem; font-weight: 700; }
+.history-filters input { border: 1px solid var(--staff-border); border-radius: 8px; padding: 7px; font: inherit; }
+.history-summary { margin: 8px 0; color: var(--staff-muted); font-size: .82rem; }
+.history-server-pager { justify-content: flex-end; color: var(--staff-muted); font-size: .82rem; }
 
 /* Print only the receipt */
 @media print {

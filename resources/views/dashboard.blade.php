@@ -146,12 +146,16 @@
 <section class="profile-modal action-modal history-modal" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
 <button class="modal-close" data-close-history type="button" aria-label="Close laundry history">×</button>
 <h2 id="history-modal-title">Laundry history</h2>
-<p class="modal-hint">Every order already marked as claimed, newest first.</p>
+<div class="history-tabs" role="tablist" aria-label="History type"><button type="button" class="history-tab is-active" data-history-tab="live" role="tab" aria-selected="true">Live orders</button><button type="button" class="history-tab" data-history-tab="historical" role="tab" aria-selected="false">Historical records</button></div>
+<p class="modal-hint" data-history-hint>Every order already marked as claimed, newest first.</p>
 <input class="search-input" data-history-search aria-label="Search laundry history" placeholder="Search by customer, order or service">
+<div class="history-filters" data-historical-filters hidden><label>From<input type="date" data-historical-from></label><label>To<input type="date" data-historical-to></label><button type="button" class="outline-action" data-apply-historical-dates>Apply</button></div>
+<p class="history-summary" data-historical-summary hidden></p>
 <div class="history-table">
-<div class="history-row history-head"><span>Claimed</span><span>Order</span><span>Customer</span><span>Service</span><span class="num">Total</span></div>
+<div class="history-row history-head"><span data-history-head-date>Claimed</span><span data-history-head-record>Order</span><span data-history-head-customer>Customer</span><span data-history-head-service>Service</span><span class="num">Total</span></div>
 <div data-history-rows><div class="history-row"><span style="grid-column:1/-1;color:var(--staff-muted)">Loading history…</span></div></div>
 </div>
+<div class="history-server-pager" data-historical-pager hidden><button type="button" class="pager-btn" data-historical-page="previous">Previous</button><span data-historical-page-status></span><button type="button" class="pager-btn" data-historical-page="next">Next</button></div>
 <div class="modal-actions"><button type="button" class="save-button" data-close-history>Close</button></div>
 </section>
 </div>

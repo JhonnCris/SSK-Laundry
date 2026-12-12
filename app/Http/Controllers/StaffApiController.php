@@ -10,6 +10,7 @@ use App\Models\BillStatement;
 use App\Models\Customer;
 use App\Models\FinanceTransaction;
 use App\Models\GarmentType;
+use App\Models\HistoricalRecord;
 use App\Models\InventoryAdjustment;
 use App\Models\InventoryItem;
 use App\Models\LaundryTransaction;
@@ -1090,6 +1091,29 @@ class StaffApiController extends Controller
             ->get();
 
         return response()->json(['orders' => $this->withNotifyUrls($orders)]);
+    }
+
+    /** Read-only historical source records, deliberately separate from operational orders and finance. */
+    public function historicalRecords(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $query = HistoricalRecord::query()->betweenHistoricalDates($data['from'] ?? null, $data['to'] ?? null);
+        $summary = (clone $query)->selectRaw('COUNT(*) AS record_count, COALESCE(SUM(recorded_total), 0) AS recorded_total')->first();
+        $records = $query->select(['id', 'historical_date', 'transaction_type', 'service_summary', 'recorded_total'])
+            ->orderByDesc('historical_date')
+            ->orderByDesc('id')
+            ->paginate(15)
+            ->withQueryString();
+
+        return response()->json([
+            'records' => $records->items(),
+            'pagination' => ['current_page' => $records->currentPage(), 'last_page' => $records->lastPage(), 'per_page' => $records->perPage(), 'total' => $records->total()],
+            'summary' => ['record_count' => (int) $summary->record_count, 'recorded_total' => (float) $summary->recorded_total],
+        ]);
     }
 
     /** Record actual cleaning; acknowledgement alone never resets a maintenance cycle. */

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\BillStatement;
 use App\Models\FinanceTransaction;
+use App\Models\HistoricalRecord;
 use App\Models\InventoryAdjustment;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
@@ -31,6 +32,12 @@ use Illuminate\Validation\ValidationException;
 
 class AdminApiController extends Controller
 {
+    /** Restricted provenance endpoint; staff history never receives these fields. */
+    public function showHistoricalRecord(HistoricalRecord $historicalRecord): JsonResponse
+    {
+        return response()->json(['record' => $historicalRecord->load('importBatch.importedBy:id,name,email')]);
+    }
+
     public function resolveMachineRequirements(Request $request, LaundryTransaction $transaction): JsonResponse
     {
         $data = $request->validate([
