@@ -50,12 +50,20 @@ function historyHeadings(date, record, customer, service) {
     document.querySelector('[data-history-head-service]').textContent = service;
 }
 
+export function formatHistoricalDate(value) {
+    const text = String(value ?? '');
+    const match = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(text);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const month = match && months[Number(match[2]) - 1];
+    return month ? `${month} ${Number(match[3])}, ${match[1]}` : text;
+}
+
 function renderHistoricalHistory(payload) {
     const box = document.querySelector('[data-history-rows]');
     if (!box) return;
     historyHeadings('Business date', 'Record', 'Customer', 'Services');
     box.innerHTML = payload.records.length
-        ? payload.records.map((record) => `<div class="history-row"><span>${esc(record.historical_date)}</span><strong>Historical</strong><span>Not recorded</span><span>${esc(record.service_summary)}</span><span class="num">${new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(record.recorded_total) || 0)}</span></div>`).join('')
+        ? payload.records.map((record) => `<div class="history-row"><span>${esc(formatHistoricalDate(record.historical_date))}</span><strong>Historical</strong><span>Not recorded</span><span>${esc(record.service_summary)}</span><span class="num">${new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(record.recorded_total) || 0)}</span></div>`).join('')
         : '<div class="history-row"><span style="grid-column:1/-1;color:var(--staff-muted)">No historical records match this date range.</span></div>';
     const summary = document.querySelector('[data-historical-summary]');
     if (summary) summary.textContent = `${payload.summary.record_count} verified historical records · ${new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(payload.summary.recorded_total) || 0)}. These values are separate from operational cash collections.`;
