@@ -97,6 +97,7 @@ Route::middleware(['auth', 'verified', 'staff.access', 'throttle:120,1'])->prefi
 | JSON API — admin
 */
 Route::middleware(['auth', 'verified', 'can:admin', 'throttle:120,1'])->prefix('ajax/admin')->group(function () {
+    Route::patch('checkout-markup', [AdminApiController::class, 'updateCheckoutMarkup']);
     Route::get('bootstrap', [AdminApiController::class, 'bootstrap']);
     Route::get('transactions/{transaction}', [AdminApiController::class, 'showTransaction']);
     Route::get('historical-records/{historicalRecord}', [AdminApiController::class, 'showHistoricalRecord']);

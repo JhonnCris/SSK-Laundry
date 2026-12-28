@@ -23,6 +23,7 @@ class LaundryTransaction extends Model
         'status',
         'payment_status',
         'subtotal',
+        'markup_percent',
         'total_amount',
         'cash_tendered',
         'change_given',
@@ -43,6 +44,7 @@ class LaundryTransaction extends Model
     protected function casts(): array
     {
         return [
+            'markup_percent' => 'decimal:2',
             'subtotal' => 'decimal:2',
             'total_amount' => 'decimal:2',
             'cash_tendered' => 'decimal:2',

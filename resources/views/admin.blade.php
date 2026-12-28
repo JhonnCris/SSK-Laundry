@@ -370,12 +370,21 @@
             <div>
                 <p class="eyebrow">Admin · Prices</p>
                 <h1>Manage Pricing</h1>
-                <p>Set the drop-off price of each laundry service and the self-service price of each machine size. Changes apply to new orders only.</p>
+                <p>Set base prices for services and machines. Changes apply to new orders only.</p>
             </div>
             <button class="action-btn-primary" type="button" data-open-add-service>Add service →</button>
         </div>
+        <section class="staff-card full-card" style="padding:18px;margin-bottom:16px">
+            <h2>Checkout markup <small data-active-markup></small></h2>
+            <p>Applies once to the full subtotal for drop-off, self-service and product sales. Use 0% if prices already include markup.</p>
+            <div class="section-heading section-heading-wrap">
+                <label class="modal-field">Markup (%)<input type="number" data-checkout-markup min="0" max="999.99" step="0.01" required disabled></label>
+                <output data-markup-preview aria-live="polite"></output>
+                <button type="button" class="action-btn-primary" data-save-markup disabled>Save markup</button>
+            </div>
+        </section>
         <section class="staff-card full-card table-card">
-            <div class="order-row order-head"><span>Service</span><span class="num">Drop-off price</span><span class="num">Per-kg rate</span><span>Status</span><span class="num">Orders</span><span>Action</span></div>
+            <div class="order-row order-head"><span>Service</span><span class="num">Base price</span><span class="num">Per-kg rate</span><span>Status</span><span class="num">Orders</span><span>Action</span></div>
             <div data-admin-service-rows><div class="order-row"><span style="grid-column:1/-1;color:var(--staff-muted)">Loading services…</span></div></div>
         </section>
         <section class="staff-card full-card table-card">
@@ -494,14 +503,7 @@
         <p class="modal-hint">New prices apply to new orders only. Past orders keep what was charged.</p>
         <input type="hidden" data-service-id>
         <label class="modal-field">Name<input type="text" data-service-name maxlength="80" placeholder="e.g. Wash Only"></label>
-        <label class="modal-field">Customer price including markup (₱)<input type="number" data-svc-price min="0" step="0.01"></label>
-        <details data-price-calculator>
-            <summary>Calculate from cost and markup</summary>
-            <label class="modal-field">Process cost (₱)<input type="number" data-process-cost min="0" step="0.01"></label>
-            <label class="modal-field">Add markup (₱)<input type="number" data-price-markup min="0" step="0.01"></label>
-            <button type="button" class="outline-action" data-apply-price>Use combined price</button>
-            <p>Only the customer price is saved. Separately sold items are added at checkout.</p>
-        </details>
+        <label class="modal-field">Base service price before markup (₱)<input type="number" data-svc-price min="0" step="0.01"></label>
         <label class="modal-field">Self-service rate per kg (₱) <small>(leave empty if not offered as self-service)</small><input type="number" data-service-rate min="0" step="0.01"></label>
         <label class="modal-field">Status
             <select data-service-active>
@@ -711,7 +713,7 @@
         <h2 id="admin-dialog-title-10">Add user</h2>
         <p class="modal-hint">Create a staff or admin account. They can sign in with this email and password.</p>
         <label class="modal-field">Name<input type="text" data-new-user-name placeholder="Full name"></label>
-        <label class="modal-field">Email<input type="email" data-new-user-email placeholder="name@ssklabadami.test"></label>
+        <label class="modal-field">Email<input type="email" data-new-user-email placeholder="name@example.com"></label>
         <label class="modal-field">Password<input type="password" data-new-user-password placeholder="Min 8 characters"></label>
         <label class="modal-field">Role
             <select data-new-user-role>

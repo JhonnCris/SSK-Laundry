@@ -19,6 +19,14 @@ $now = now();
 $staff = ['name' => 'QA Attendant', 'email' => 'attendant@example.test', 'password' => Hash::make(getenv('QA_PASSWORD')), 'role' => 'staff', 'created_at' => $now, 'updated_at' => $now];
 DB::table('users')->insert($staff + ['email_verified_at' => $now]);
 DB::table('staff')->insert($staff);
+DB::table('users')->insert([
+    ...$staff,
+    'name' => 'QA Owner',
+    'email' => 'owner@example.test',
+    'password' => Hash::make(hash('sha256', 'owner:'.getenv('QA_PASSWORD'))),
+    'role' => 'admin',
+    'email_verified_at' => $now,
+]);
 foreach (range(1, 30) as $i) {
     DB::table('customers')->insert(['name' => "Sample $i", 'contact_number' => sprintf('0900000%04d', $i), 'created_at' => $now, 'updated_at' => $now]);
 }

@@ -47,7 +47,7 @@ class NotifyController extends Controller
             return response()->json(['result' => 'no_token', 'detail' => 'No device is signed up for this order yet. Tap Notify me first.']);
         }
 
-        return response()->json($fcm->sendWithDetail($token, 'Test from SSK Laba Dami', 'If you can read this, push notifications work on this phone.', url('/')));
+        return response()->json($fcm->sendWithDetail($token, 'SSK Laba Dami notifications are on', 'We will let you know when your laundry is ready for pickup.', url('/')));
     }
 
     public function serviceWorker(FcmService $fcm): Response

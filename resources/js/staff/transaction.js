@@ -208,13 +208,19 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         const service = getServiceCharge(workflow, selfService);
         const hasLaundry = Boolean(service.serviceId);
         const hasAddOns = addOnTotal > 0;
-        const total = service.amount + addOnTotal;
+        const subtotalCents = Math.round((service.amount + addOnTotal) * 100);
+        const markupPercent = Number(app._bootstrap?.markup_percent ?? 0);
+        const markupCents = Math.round(subtotalCents * Math.round(markupPercent * 100) / 10000);
+        const total = (subtotalCents + markupCents) / 100;
         return {
             selfService,
             hasLaundry,
             hasAddOns,
             addOns,
             addOnTotal,
+            subtotal: subtotalCents / 100,
+            markupPercent,
+            markup: markupCents / 100,
             service,
             serviceAmount: service.amount,
             kg: service.kg || 0,
@@ -275,6 +281,10 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         set('[data-summary-kg]', s.kg ? `${s.kg} kg` : '—');
         set('[data-summary-duration]', s.selfService ? (s.machines.length ? machineSummaryText(s.machines) : '—') : (s.plannedMachines.length ? s.plannedMachines.map((machine) => `${machine.name} × ${machine.uses ?? '—'}`).join(', ') : '—'));
         set('[data-summary-service-type]', s.service.label || '—');
+        toggle('[data-summary-markup]', show && s.markupPercent > 0);
+        set('[data-summary-subtotal]', money(s.subtotal));
+        set('[data-markup-rate]', s.markupPercent);
+        set('[data-markup-amount]', money(s.markup));
         set('[data-total]', money(s.total));
 
         const itemsEl = app.querySelector('[data-summary-items]');
@@ -412,13 +422,15 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         if (s.hasLaundry) {
             if (s.selfService) {
                 s.machines.forEach((l) => line(`${l.name} (${SIZE_LABEL[l.size] || l.size})`, l.price));
-                detail(`Machines used: ${machineSummaryText(s.machines)}`);
+                if (s.machines.length) detail(`Machines used: ${machineSummaryText(s.machines)}`);
+                else line(plain(s.service.label), s.serviceAmount);
             } else {
                 line(`Drop Off – ${plain(s.service.label)}`, s.serviceAmount);
             }
             if (s.kg) detail(`Load: ${s.kg} kg`);
         }
         s.addOns.forEach((i) => line(`${i.name} × ${i.qty}`, i.qty * i.price));
+        if (s.markupPercent > 0) line('Markup (' + s.markupPercent + '%)', s.markup);
 
         return `<div class="receipt">
             <div class="receipt-brand"><strong>${esc(shop.name)}</strong><small>${esc(shop.address || shop.tagline)}</small></div>

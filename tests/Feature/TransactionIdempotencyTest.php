@@ -386,3 +386,20 @@ it('rolls back the entire transaction when the required order.created audit writ
         ->and((int) $fixture['washer']->fresh()->lifetime_usage_count)->toBe(1)
         ->and(AuditLog::where('action', 'order.created')->count())->toBe(1);
 });
+
+it('marks up the combined machine and product subtotal or products alone', function (bool $productsOnly) {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    DB::table('checkout_pricing')->where('id', 1)->update(['markup_percent' => 12.5]);
+    $fixture['item']->update(['unit_price' => 10.02]);
+    $payload = selfServicePayload($fixture, $productsOnly ? [
+        'transaction_type' => 'drop_off', 'service_id' => null, 'machines' => [], 'service_amount' => 0,
+    ] : []);
+    $subtotal = round($payload['service_amount'] + 20.04, 2);
+    $payload['total_amount'] = $productsOnly ? 22.55 : 95.67;
+    $payload['cash_tendered'] = 200;
+    $result = $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk();
+    expect((float) $result->json('transaction.total_amount'))->toBe($payload['total_amount'])
+        ->and((float) $result->json('transaction.subtotal'))->toBe($subtotal)
+        ->and($fixture['item']->fresh()->quantity_on_hand)->toEqual(8);
+})->with([true, false]);

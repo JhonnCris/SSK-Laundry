@@ -107,7 +107,7 @@ function setHistoryMode(mode) {
     document.querySelector('[data-historical-filters]').hidden = !historical;
     document.querySelector('[data-historical-summary]').hidden = !historical;
     document.querySelector('[data-historical-pager]').hidden = !historical;
-    document.querySelector('[data-history-hint]').textContent = historical ? 'Verified source values only. Customer, payment, staff, and lifecycle data were not recorded.' : 'Every order already marked as claimed, newest first.';
+    document.querySelector('[data-history-hint]').textContent = historical ? 'Older records show sales details only. Customer, payment, staff and order status details are unavailable.' : 'Every order already marked as claimed, newest first.';
     if (historical) return loadHistoricalHistory();
     historyHeadings('Claimed', 'Order', 'Customer', 'Service');
     return api('/ajax/staff/history').then((r) => renderHistory(r.orders || []));

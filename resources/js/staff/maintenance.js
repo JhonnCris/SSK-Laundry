@@ -61,7 +61,7 @@ export function renderMaintenance(app, data) {
     const badge = app.querySelector('[data-nav-badge="maintenance"]');
     if (badge) { badge.textContent = String(due.length); badge.hidden = due.length === 0; }
     if (savedSoundPreference() && audioState === 'disabled') audioState = 'pending';
-    rows.innerHTML = `${due.length ? `<div class="order-row maintenance-alert-row"><strong>Cleaning alert</strong><span style="grid-column:2/-1">${due.length} machine${due.length > 1 ? 's need' : ' needs'} attention. <button type="button" class="text-button" data-play-maintenance-alert>${audioState === 'enabled' ? 'Test alert sound' : 'Enable sound'}</button> <small class="maintenance-sound-status" data-maintenance-sound-status>${esc(soundStatusText())}</small></span></div>` : ''}${machines.map((m) => {
+    rows.innerHTML = `${due.length ? `<div class="order-row maintenance-alert-row"><strong>Cleaning alert</strong><span style="grid-column:2/-1">${due.length} machine${due.length > 1 ? 's need' : ' needs'} attention. <button type="button" class="text-button" data-play-maintenance-alert>${audioState === 'enabled' ? 'Preview alert sound' : 'Enable sound'}</button> <small class="maintenance-sound-status" data-maintenance-sound-status>${esc(soundStatusText())}</small></span></div>` : ''}${machines.map((m) => {
         const remaining = Number(m.remaining_maintenance_uses ?? 12);
         const status = remaining === 0 ? 'Cleaning due' : remaining === 1 ? '1 use left' : `${remaining} uses left`;
         const cycleUses = Math.max(0, Math.min(12, 12 - remaining));
