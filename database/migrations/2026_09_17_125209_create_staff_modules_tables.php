@@ -54,6 +54,7 @@ return new class extends Migration
             $table->decimal('unit_price', 8, 2)->default(0);
             $table->integer('quantity_on_hand')->default(0);
             $table->integer('low_stock_threshold')->default(5);
+            $table->boolean('is_sellable')->default(true);
             $table->timestamps();
             $table->index('name');
         });

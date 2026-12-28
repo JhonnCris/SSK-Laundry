@@ -42,4 +42,4 @@ RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sess
 
 EXPOSE 10000
 
-CMD ["sh", "-c", "mkdir -p /tmp/laravel-cache /tmp/laravel-storage/framework/views && cp bootstrap/cache/packages.php /tmp/laravel-cache/packages.php && chown -R www-data:www-data /tmp/laravel-cache /tmp/laravel-storage && sed -ri \"s/80/${PORT:-10000}/g\" /etc/apache2/ports.conf /etc/apache2/sites-available/000-default.conf && exec apache2-foreground"]
+CMD ["sh", "qa-start.sh"]

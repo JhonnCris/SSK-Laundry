@@ -102,6 +102,36 @@ export function renderBaskets(app, data) {
     paginate(br);
 }
 
+function renderInventoryRows(app, data) {
+    const ir = app.querySelector('[data-inventory-rows]');
+    if (ir) {
+        const catSel = app.querySelector('[data-staff-inv-category]');
+        if (catSel) {
+            if (!catSel._bound) {
+                catSel._bound = true;
+                catSel.addEventListener('change', () => renderInventoryRows(app, app._bootstrap || data));
+            }
+            const names = [...new Set((data.inventory || []).map((i) => i.category?.name).filter(Boolean))].sort();
+            const chosen = names.includes(catSel.value) ? catSel.value : '';
+            catSel.innerHTML = '<option value="">All categories</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+            catSel.value = chosen;
+        }
+        const wanted = catSel?.value || '';
+        const list = (data.inventory || []).filter((i) => !wanted || i.category?.name === wanted);
+        const reportedIds = new Set((data.reported_low_stock_ids || []).map(Number));
+        ir.innerHTML = list.length
+            ? list
+                  .map((i) => {
+                      const low = i.quantity_on_hand <= i.low_stock_threshold;
+                      const report = low ? (reportedIds.has(Number(i.id)) ? '<small>Admin notified</small>' : `<button type="button" class="text-button" data-report-low-stock="${i.id}" aria-label="Report low stock for ${esc(i.name)}">Report to admin</button>`) : '';
+                      return `<div class="order-row inv4${low ? ' is-low' : ''}"><strong>${low ? '<i class="low-dot" title="Low stock"></i>' : ''}${esc(i.name)}</strong><span>${esc(i.category?.name || '—')}</span><span>${esc(qtyUnit(i.quantity_on_hand, i.unit))}</span><span><em class="status ${low ? 'pending' : 'ready'}">${low ? 'Low stock' : 'In stock'}</em> ${report}</span></div>`;
+                  })
+                  .join('')
+            : '<div class="order-row"><span style="grid-column:1/-1">No items.</span></div>';
+        paginate(ir);
+    }
+}
+
 export function renderStaffLists(app, data) {
     const q = app.querySelector('[data-queue-rows]');
     if (q) {
@@ -140,7 +170,8 @@ export function renderStaffLists(app, data) {
                       const requiredTypes = [...(tx.requires_washer_snapshot ? ['washer'] : []), ...(tx.requires_dryer_snapshot ? ['dryer'] : [])];
                       const plannedTypes = (tx.machine_usages || []).filter((usage) => Number(usage.planned_usage_count || 0) > 0 || Number(usage.usage_count || 0) > 0).map((usage) => usage.machine?.type || data.machines?.find((machine) => Number(machine.id) === Number(usage.machine_id))?.type);
                       const missingMachinePlan = tx.transaction_type === 'drop_off' && ['pending', 'processing'].includes(tx.status) && requiredTypes.some((type) => !plannedTypes.includes(type));
-                      const recoveryBtn = missingMachinePlan ? `<button type="button" class="queue-undo-btn" data-correct-machine-plan="${tx.id}">Select missing machine</button>` : '';
+                      const canCorrectMachinePlan = tx.transaction_type === 'drop_off' && ['pending', 'processing'].includes(tx.status) && requiredTypes.length > 0 && !(tx.machine_usages || []).some((usage) => Number(usage.usage_count) > 0);
+                      const recoveryBtn = canCorrectMachinePlan ? `<button type="button" class="queue-undo-btn" data-correct-machine-plan="${tx.id}">${missingMachinePlan ? 'Select missing machine' : 'Add or correct machines'}</button>` : '';
                       const actions = `${forwardBtn}${recoveryBtn}${undoBtn}${cancelBtn}`;
                       return `<div class="order-row"><strong>${esc(basket)}</strong><span>${esc(cust)}${unpaidBadge}</span><span>${esc(svc)}${machine}</span><span><em class="status ${statusClass(tx.status)}">${statusLabel(tx.status)}</em></span><span class="queue-action-cell">${actions}</span></div>`;
                   })
@@ -181,30 +212,7 @@ export function renderStaffLists(app, data) {
             : '<div class="order-row"><span style="grid-column:1/-1">No customers yet. Click Add New Customer to begin.</span></div>';
     }
 
-    const ir = app.querySelector('[data-inventory-rows]');
-    if (ir) {
-        const catSel = app.querySelector('[data-staff-inv-category]');
-        if (catSel) {
-            if (!catSel._bound) {
-                catSel._bound = true;
-                catSel.addEventListener('change', () => renderStaffLists(app, app._bootstrap || data));
-            }
-            const names = [...new Set((data.inventory || []).map((i) => i.category?.name).filter(Boolean))].sort();
-            const chosen = names.includes(catSel.value) ? catSel.value : '';
-            catSel.innerHTML = '<option value="">All categories</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-            catSel.value = chosen;
-        }
-        const wanted = catSel?.value || '';
-        const list = (data.inventory || []).filter((i) => !wanted || i.category?.name === wanted);
-        ir.innerHTML = list.length
-            ? list
-                  .map((i) => {
-                      const low = i.quantity_on_hand <= i.low_stock_threshold;
-                      return `<div class="order-row inv4${low ? ' is-low' : ''}"><strong>${low ? '<i class="low-dot" title="Low stock"></i>' : ''}${esc(i.name)}</strong><span>${esc(i.category?.name || '—')}</span><span>${esc(qtyUnit(i.quantity_on_hand, i.unit))}</span><em class="status ${low ? 'pending' : 'ready'}">${low ? 'Low stock' : 'In stock'}</em></div>`;
-                  })
-                  .join('')
-            : '<div class="order-row"><span style="grid-column:1/-1">No items.</span></div>';
-    }
+    renderInventoryRows(app, data);
     const ar = app.querySelector('[data-archived-rows]');
     if (ar) {
         const list = data.archive_records || [];
@@ -217,7 +225,7 @@ export function renderStaffLists(app, data) {
 
     renderBaskets(app, data);
 
-    ['[data-queue-rows]', '[data-customer-rows]', '[data-inventory-rows]', '[data-archived-rows]', '[data-attendance-rows]'].forEach((sel) => paginate(app.querySelector(sel)));
+    ['[data-queue-rows]', '[data-customer-rows]', '[data-archived-rows]', '[data-attendance-rows]'].forEach((sel) => paginate(app.querySelector(sel)));
 
     const fillSelect = (sel, items) => {
         if (!sel) return;

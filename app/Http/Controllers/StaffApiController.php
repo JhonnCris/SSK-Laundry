@@ -70,6 +70,44 @@ class StaffApiController extends Controller
         return $onDuty ? null : response()->json(['message' => 'Clock in on the Attendance page before adding customers or recording transactions.'], 403);
     }
 
+    public function recordCoinMovement(Request $request): JsonResponse
+    {
+        if ($blocked = $this->offDutyResponse()) {
+            return $blocked;
+        }
+
+        $data = $request->validate([
+            'direction' => ['required', Rule::in(['collected', 'sent_to_cashier'])],
+            'counts' => ['required', 'array:1,5,10,20'],
+            'counts.*' => ['required', 'integer', 'min:0', 'max:9999'],
+        ]);
+
+        $context = [];
+        $amount = 0;
+        foreach ($data['counts'] as $peso => $pieces) {
+            if ($pieces > 0) {
+                $context["PHP_{$peso}_pcs"] = (int) $pieces;
+                $amount += $peso * $pieces;
+            }
+        }
+        if (! $amount) {
+            throw ValidationException::withMessages(['counts' => 'Enter at least one coin.']);
+        }
+
+        $context['pieces'] = array_sum($context);
+        $context['amount_php'] = $amount;
+        AuditLog::query()->create([
+            'user_id' => $request->user()->id,
+            'user_email' => $request->user()->email,
+            'ip' => $request->ip(),
+            'action' => 'coins.'.$data['direction'],
+            'context' => $context,
+            'created_at' => now(),
+        ]);
+
+        return response()->json($context, 201);
+    }
+
     /** Bootstrap data for staff dashboard UI */
     public function bootstrap(): JsonResponse
     {
@@ -289,17 +327,21 @@ class StaffApiController extends Controller
         }
 
         $request->validate([
-            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
-            'service_id' => ['nullable', 'integer', 'exists:services,id'],
             'machines.*.machine_id' => ['required', 'integer', 'exists:machines,id'],
             'detergent_item_id' => ['nullable', 'integer', 'exists:inventory_items,id'],
             'items.*.inventory_item_id' => ['required_with:items', 'integer', Rule::exists('inventory_items', 'id')->where('status', 'active')],
         ]);
-        $customer = ! empty($data['customer_id']) ? Customer::query()->findOrFail($data['customer_id']) : null;
+        $customer = isset($data['customer_id']) ? Customer::query()->find($data['customer_id']) : null;
+        if (isset($data['customer_id']) && ! $customer) {
+            throw ValidationException::withMessages(['customer_id' => 'Choose an existing customer.']);
+        }
 
         try {
             $tx = DB::transaction(function () use ($data, $customer, $cash, $total, $staffId, $purchaseOnly, $payLater, $operationId, $fingerprint, $actorId) {
-                $service = ! empty($data['service_id']) ? Service::query()->lockForUpdate()->findOrFail($data['service_id']) : null;
+                $service = isset($data['service_id']) ? Service::query()->lockForUpdate()->find($data['service_id']) : null;
+                if (isset($data['service_id']) && ! $service) {
+                    throw ValidationException::withMessages(['service_id' => 'Choose an existing service.']);
+                }
                 if (! $purchaseOnly && ($service === null || ! $service->is_active || $service->requires_washer === null || $service->requires_dryer === null)) {
                     throw ValidationException::withMessages(['service_id' => 'Service requires administrator configuration.']);
                 }

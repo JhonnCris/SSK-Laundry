@@ -99,6 +99,51 @@ function selfServicePayload(array $fixture, array $overrides = []): array
     ], $overrides);
 }
 
+it('keeps the freshly installed LPG supply out of customer sales', function () {
+    $staff = idempotencyStaff();
+    $fixture = idempotencyFixture();
+    $lpg = InventoryItem::query()->where('name', 'LPG 50kg tank')->firstOrFail();
+    $lpg->update(['quantity_on_hand' => 2]);
+
+    $bootstrap = $this->actingAs($staff)->getJson('/ajax/staff/bootstrap')->assertOk();
+    expect(collect($bootstrap->json('inventory'))->pluck('id')->all())->toContain($lpg->id)
+        ->and(collect($bootstrap->json('snacks'))->pluck('id')->all())->not->toContain($lpg->id);
+
+    $payload = selfServicePayload($fixture, [
+        'items' => [['inventory_item_id' => $lpg->id, 'quantity' => 1]],
+        'total_amount' => $fixture['ratePrice'] + (float) $lpg->unit_price,
+        'cash_tendered' => $fixture['ratePrice'] + (float) $lpg->unit_price,
+    ]);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertStatus(422);
+    expect($lpg->fresh()->quantity_on_hand)->toBe(2)
+        ->and(LaundryTransaction::count())->toBe(0)
+        ->and(FinanceTransaction::count())->toBe(0);
+});
+
+it('preserves existing inventory choices when applying the sellability migration', function () {
+    $previousConnection = DB::getDefaultConnection();
+    config(['database.connections.sellability_migration_test' => [
+        'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
+    ]]);
+    DB::setDefaultConnection('sellability_migration_test');
+
+    try {
+        DB::statement('CREATE TABLE inventory_items (id integer PRIMARY KEY, name varchar NOT NULL)');
+        DB::table('inventory_items')->insert(['id' => 1, 'name' => 'Existing supply']);
+        $migration = require database_path('migrations/2026_12_12_000001_add_is_sellable_to_inventory_items.php');
+        $migration->up();
+        expect((int) DB::table('inventory_items')->where('id', 1)->value('is_sellable'))->toBe(1);
+
+        DB::table('inventory_items')->where('id', 1)->update(['is_sellable' => false]);
+        $migration->up();
+        expect((int) DB::table('inventory_items')->where('id', 1)->value('is_sellable'))->toBe(0)
+            ->and(DB::table('inventory_items')->where('id', 1)->value('name'))->toBe('Existing supply');
+    } finally {
+        DB::setDefaultConnection($previousConnection);
+        DB::disconnect('sellability_migration_test');
+    }
+});
+
 it('rejects non-sellable items without sale, stock or income effects and keeps them in operational inventory', function (string $categoryName) {
     $staff = idempotencyStaff();
     $fixture = idempotencyFixture();

@@ -13,7 +13,7 @@ import { loadStaffBootstrap, renderBaskets } from './bootstrap.js';
 import { toast } from './core.js';
 import { applyLocale, currentLocale } from './i18n.js';
 import { createTransaction } from './transaction.js';
-import { handleSalesClick, handleSalesInput, loadSales } from './sales.js';
+import { bindCoinForm, handleSalesClick, handleSalesInput, loadSales } from './sales.js';
 import { handleMaintenanceClick, renderMaintenance } from './maintenance.js';
 import { handleStaffExpenseClick, handleStaffExpenseInput, loadStaffBillOptions } from './expenses.js';
 
@@ -54,6 +54,7 @@ export function bootStaffApp() {
         el.hidden = true;
     });
 
+    bindCoinForm(app);
     app.addEventListener('click', (e) => {
         const t = e.target;
         if (!(t instanceof Element)) return;

@@ -24,6 +24,14 @@ export function statusClass(st) {
     return 'ready';
 }
 
+function applyHistoryFilter() {
+    const query = (document.querySelector('[data-history-search]')?.value || '').toLowerCase().trim();
+    document.querySelectorAll('[data-history-item]').forEach((row) => {
+        row.hidden = !!query && !row.dataset.hay.includes(query);
+    });
+    paginate(document.querySelector('[data-history-rows]'), { reset: true });
+}
+
 function renderHistory(orders) {
     const box = document.querySelector('[data-history-rows]');
     if (!box) return;
@@ -31,7 +39,7 @@ function renderHistory(orders) {
         ? orders
               .map((tx) => {
                   const when = String((tx.status_logs && tx.status_logs[0]?.changed_at) || tx.updated_at || '').replace('T', ' ').slice(0, 16);
-                  const code = tx.basket_tag?.code || '#' + tx.id;
+                  const code = `#${tx.id}${tx.basket_tag?.code ? ` · ${tx.basket_tag.code}` : ''}`;
                   const customer = tx.customer?.name || '—';
                   const service = tx.service?.name || (tx.transaction_type === 'self_service' ? 'Self Service' : 'Drop Off');
                   const total = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(tx.total_amount) || 0);
@@ -40,7 +48,7 @@ function renderHistory(orders) {
               })
               .join('')
         : '<div class="history-row"><span style="grid-column:1/-1;color:var(--staff-muted)">No completed orders yet.</span></div>';
-    paginate(box, { reset: true });
+    applyHistoryFilter();
 }
 
 function historyHeadings(date, record, customer, service) {
@@ -116,13 +124,7 @@ function notifyText(n) {
 export function handleHistorySearch(t) {
     if (!t.matches('[data-history-search]') || historyMode !== 'live') return false;
     clearTimeout(t._debounce);
-    t._debounce = setTimeout(() => {
-        const q = (t.value || '').toLowerCase().trim();
-        document.querySelectorAll('[data-history-item]').forEach((row) => {
-            row.hidden = !!q && !row.dataset.hay.includes(q);
-        });
-        paginate(document.querySelector('[data-history-rows]'), { reset: true });
-    }, 150);
+    t._debounce = setTimeout(applyHistoryFilter, 150);
     return true;
 }
 

@@ -21,7 +21,7 @@
 <button class="staff-user" data-profile type="button"><span>{{ strtoupper(substr(auth()->user()->name, 0, 2)) }}</span><div><strong>{{ auth()->user()->name }}</strong><small>Staff account · Manage</small></div><i>⌄</i></button>
 </aside>
 <section class="staff-workspace"><header class="mobile-staff-header"><button data-sidebar-toggle type="button" aria-label="Open navigation">☰</button><strong>SSK Laba Dami</strong></header>
-<section class="prototype-panel" data-panel="transactions"><div class="page-intro"><div><p class="eyebrow">Transaction logbook</p><h1>Record transaction</h1><p>Fill in the customer, service, machines, products, and payment in order.</p></div></div><div class="transaction-layout logbook-layout"><div class="transaction-main"><section class="staff-card customer-card transaction-stage">
+<section class="prototype-panel" data-panel="transactions"><div class="page-intro"><div><p class="eyebrow">Transaction logbook</p><h1>Record transaction</h1><p>Choose a service or products, then review the total and payment.</p></div></div><button type="button" class="checkout-jump" data-metric-jump=".transaction-summary">Notes &amp; payment <strong data-total>₱0.00</strong></button><div class="transaction-layout logbook-layout"><div class="transaction-main"><section class="staff-card customer-card transaction-stage">
 <div class="customer-context" data-customer-context>
     <div class="customer-context-empty" data-customer-empty>
         <label class="field">
@@ -107,7 +107,8 @@
 <p class="kg-price-preview" data-kg-preview hidden>Machine charge: <strong>—</strong></p>
 </div>
 </section>
-<section class="staff-card add-ons-card transaction-stage"><div class="section-heading"><div><h2>Products sold separately <small>(optional)</small></h2><p>Choose quantities (VOL) for items sold, including bags.</p></div><button class="text-button" data-clear-items type="button">Clear items</button></div><div class="add-on-list" data-snack-list><p class="dash-empty is-loading" style="padding:8px 0;margin:0">Loading priced items from inventory…</p></div></section></div><aside class="transaction-summary"><section class="summary-card">
+<section class="staff-card add-ons-card transaction-stage"><div class="section-heading"><div><h2>Products sold separately <small>(optional)</small></h2><p>Choose quantities (VOL) for items sold, including bags.</p></div><button class="text-button" data-clear-items type="button">Clear items</button></div><div class="add-on-list" data-snack-list><p class="dash-empty is-loading" style="padding:8px 0;margin:0">Loading priced items from inventory…</p></div></section></div><aside class="transaction-summary"><details class="notes-card"><summary>Notes <small>(optional)</small></summary><label><textarea aria-label="Transaction notes" placeholder="Special requests, stains, or payment note..."></textarea></label></details>
+<section class="summary-card">
 <div class="summary-top">
     <p data-summary-title>Transaction total &amp; payment</p>
     <p class="summary-empty" data-summary-empty>Nothing recorded yet. Choose a service or add products to see the total.</p>
@@ -116,7 +117,7 @@
         <div data-row-service><dt>Service</dt><dd data-summary-service>—</dd></div>
         <div data-row-kg hidden><dt>Load weight</dt><dd data-summary-kg>—</dd></div>
         <div data-row-duration hidden><dt>Machines recorded</dt><dd data-summary-duration>—</dd></div>
-        <div data-row-service-type hidden><dt>Service type</dt><dd data-summary-service-type>—</dd></div>
+        <div data-row-service-type hidden><dt>Drop-off price<br><small>Markup included</small></dt><dd data-summary-service-type>—</dd></div>
     </dl>
     <dl data-summary-items-block data-summary-items hidden></dl>
 </div>
@@ -130,7 +131,6 @@
 </fieldset>
 <button class="save-button" data-save type="button" disabled>Save transaction</button>
 </section>
-<details class="notes-card"><summary>Notes <small>(optional)</small></summary><label><textarea placeholder="Special requests, stains, or payment note..."></textarea></label></details>
 <p class="save-notice" data-save-notice aria-live="polite"></p>
 <div class="post-save-toast" data-post-save-banner role="status" aria-live="polite" hidden>
     <span class="post-save-icon" aria-hidden="true">✓</span>
@@ -294,6 +294,8 @@
 <button type="button" class="text-button" data-close-confirm>Cancel</button>
 <button type="button" class="save-button" data-confirm-yes>Yes, continue</button>
 </div>
+</section>
+</div>
 
 <div class="modal-backdrop" data-correct-machine-modal hidden>
 <section class="profile-modal action-modal" role="dialog" aria-modal="true" aria-labelledby="correct-machine-title">
@@ -304,8 +306,6 @@
 <div class="machine-plan-picker" data-correct-machine-rows></div>
 <p class="form-error" data-correct-machine-error hidden></p>
 <div class="modal-actions"><button type="button" class="text-button" data-close-correct-machine>Cancel</button><button type="button" class="save-button" data-save-correct-machine>Save machines</button></div>
-</section>
-</div>
 </section>
 </div>
 
@@ -341,6 +341,29 @@
 </section></section>
 <section class="prototype-panel" data-panel="sales">
 <div class="page-intro"><div><p class="eyebrow">Payments</p><h1>Sales Record</h1><p>Browse transactions and reopen receipts.</p></div></div>
+<details class="staff-card coin-card">
+    <summary>Record coin collection or cashier handover</summary>
+    <form data-coin-form>
+        <label class="field">Movement
+            <select name="direction" required>
+                <option value="">Choose movement</option>
+                <option value="collected">Collected</option>
+                <option value="sent_to_cashier">Sent to cashier</option>
+            </select>
+        </label>
+        <div class="coin-counts">
+            @foreach ([1, 5, 10, 20] as $peso)
+                <label class="field">₱{{ $peso }} pieces
+                    <input type="number" min="0" max="9999" step="1" inputmode="numeric" data-peso="{{ $peso }}" placeholder="0">
+                    <span data-coin-subtotal>₱0.00</span>
+                </label>
+            @endforeach
+        </div>
+        <p>Cash movement only. Sales totals stay unchanged.</p>
+        <button type="submit" class="save-button" disabled>Record <span data-coin-total>0 pieces · ₱0.00</span></button>
+        <p role="status" data-coin-result></p>
+    </form>
+</details>
 <section class="staff-card full-card table-card">
 <div class="sales-filter"><label for="sale-record-filter">Filter</label><select id="sale-record-filter" data-sale-filter><option value="" hidden>All records</option><option value="day" selected>Day</option><option value="week">Week</option><option value="month">Month</option></select><button class="action-btn-secondary" type="button" data-sale-all>Show all</button></div>
 <div class="order-row sale-row sale-head"><span>Order</span><span>Date</span><span>Customer</span><span>Status</span><span>Total</span><span>Receipt</span></div>

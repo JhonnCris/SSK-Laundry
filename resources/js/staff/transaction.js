@@ -121,7 +121,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         const lines = [];
         planned().forEach((uses, id) => {
             const machine = machines().find((entry) => entry.id === id && entry.status === 'available');
-            if (machine) lines.push({ id, name: machine.name, type: machine.type, size: machine.size, uses: Number(uses) || 1 });
+            if (machine) lines.push({ id, name: machine.name, type: machine.type, size: machine.size, uses: uses === '' ? null : Number(uses) });
         });
         return lines;
     };
@@ -162,7 +162,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
                 const rows = list.filter((machine) => machine.type === type).map((machine) => {
                     const selected = planned().has(machine.id);
                     const enabled = machine.status === 'available';
-                    const uses = planned().get(machine.id) || 1;
+                    const uses = planned().get(machine.id) ?? 1;
                     const r = machine.type === 'washer' ? rateFor(machine.size, 'wash') : null;
                     const info = `${SIZE_LABEL[machine.size] || machine.size}${r?.capacity_kg ? ` · up to ${Number(r.capacity_kg)} kg` : ' dryer'}`;
                     return `<label class="machine-plan-row${selected ? ' is-selected' : ''}${enabled ? '' : ' is-busy'}"><input type="checkbox" data-plan-machine="${machine.id}" ${selected ? 'checked' : ''} ${enabled ? '' : 'disabled'}><span><strong>${esc(machine.name)}</strong><small>${esc(info)}</small></span><input type="number" data-plan-uses="${machine.id}" min="1" max="12" value="${uses}" aria-label="Uses for ${esc(machine.name)}" ${selected && enabled ? '' : 'disabled'}></label>`;
@@ -227,9 +227,9 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         };
     };
 
-    const update = () => {
+    const update = (preserveMachinePicker = false) => {
         if (app._pickerFor !== app._bootstrap) renderMachinePicker();
-        renderDropOffMachinePicker();
+        if (!preserveMachinePicker) renderDropOffMachinePicker();
         const workflow = activeWorkflow();
         const showDetergent = workflow?.dataset.workflow !== 'self_service' || pickedLines().some((line) => line.type === 'washer');
         app.querySelectorAll('[data-self-service-detergent]').forEach((field) => {
@@ -273,7 +273,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         if (basketAdd) basketAdd.hidden = hasBasket;
         set('[data-summary-service]', s.selfService ? 'Self Service' : 'Drop Off');
         set('[data-summary-kg]', s.kg ? `${s.kg} kg` : '—');
-        set('[data-summary-duration]', s.selfService ? (s.machines.length ? machineSummaryText(s.machines) : '—') : (s.plannedMachines.length ? s.plannedMachines.map((machine) => `${machine.name} × ${machine.uses}`).join(', ') : '—'));
+        set('[data-summary-duration]', s.selfService ? (s.machines.length ? machineSummaryText(s.machines) : '—') : (s.plannedMachines.length ? s.plannedMachines.map((machine) => `${machine.name} × ${machine.uses ?? '—'}`).join(', ') : '—'));
         set('[data-summary-service-type]', s.service.label || '—');
         set('[data-total]', money(s.total));
 
@@ -792,6 +792,11 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         const customer = getSelectedCustomer(app);
         const quickName = (app.querySelector('[data-quick-customer-name]')?.value || '').trim();
         const s = app._lastSummary;
+        if (!s?.selfService && s?.plannedMachines.some((machine) => !Number.isInteger(machine.uses) || machine.uses < 1 || machine.uses > 12)) {
+            if (notice) notice.textContent = 'Enter a whole number from 1 to 12 for each selected machine.';
+            notice?.classList.add('is-error');
+            return;
+        }
         const selectedService = activeWorkflow()?.querySelector('[data-service-price]')?.selectedOptions?.[0];
         const selectedTypes = new Set((s?.selfService ? s.machines : s?.plannedMachines || []).map((machine) => machine.type));
         if ((s?.selfService && !selectedService?.dataset?.serviceId) || (selectedService?.dataset?.requiresWasher === '1' && !selectedTypes.has('washer')) || (selectedService?.dataset?.requiresDryer === '1' && !selectedTypes.has('dryer'))) {
@@ -1033,10 +1038,8 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
         }
         if (t.matches('[data-plan-uses]')) {
             const id = Number(t.dataset.planUses);
-            const uses = Math.min(12, Math.max(1, Math.floor(Number(t.value) || 1)));
-            t.value = String(uses);
-            if (planned().has(id)) planned().set(id, uses);
-            update();
+            if (planned().has(id)) planned().set(id, t.value);
+            update(true);
             return true;
         }
         if (
