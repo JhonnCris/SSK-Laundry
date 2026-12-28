@@ -66,10 +66,17 @@ class TransactionReceiptMail extends Mailable
                     ? 'Self Service'
                     : 'Drop Off - '.($transaction->service?->name ?? 'Laundry service'),
                 'quantity' => null,
-                'amount' => max(0, (float) $transaction->total_amount - $addOnTotal),
+                'amount' => max(0, (float) ($transaction->subtotal ?? $transaction->total_amount) - $addOnTotal),
             ];
         }
         array_push($items, ...$addOnItems);
+        if ($transaction->markup_percent > 0) {
+            $items[] = [
+                'name' => 'Markup ('.$transaction->markup_percent.'%)',
+                'quantity' => null,
+                'amount' => round((float) $transaction->total_amount - (float) $transaction->subtotal, 2),
+            ];
+        }
 
         return new Content(
             view: 'mail.transaction-receipt',

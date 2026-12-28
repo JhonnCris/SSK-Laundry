@@ -117,9 +117,13 @@
         <div data-row-service><dt>Service</dt><dd data-summary-service>—</dd></div>
         <div data-row-kg hidden><dt>Load weight</dt><dd data-summary-kg>—</dd></div>
         <div data-row-duration hidden><dt>Machines recorded</dt><dd data-summary-duration>—</dd></div>
-        <div data-row-service-type hidden><dt>Drop-off price<br><small>Markup included</small></dt><dd data-summary-service-type>—</dd></div>
+        <div data-row-service-type hidden><dt>Base service price</dt><dd data-summary-service-type>—</dd></div>
     </dl>
     <dl data-summary-items-block data-summary-items hidden></dl>
+    <dl data-summary-markup hidden>
+        <div><dt>Subtotal</dt><dd data-summary-subtotal></dd></div>
+        <div><dt>Markup (<span data-markup-rate></span>%)</dt><dd data-markup-amount></dd></div>
+    </dl>
 </div>
 <div class="summary-total" data-summary-total-block hidden><span>Total</span><strong data-total>₱0.00</strong></div>
 <fieldset class="inline-payment" data-inline-payment hidden>

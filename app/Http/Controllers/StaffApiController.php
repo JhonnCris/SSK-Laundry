@@ -228,6 +228,7 @@ class StaffApiController extends Controller
             'staff_id' => $staffId,
             'garment_types' => $garments,
             'services' => $services,
+            'markup_percent' => DB::table('checkout_pricing')->where('id', 1)->firstOrFail()->markup_percent,
             'machines' => $machines,
             'machine_rates' => $machineRates,
             'server_now' => now()->toIso8601String(),
@@ -289,7 +290,7 @@ class StaffApiController extends Controller
             'items.*.quantity' => ['required_with:items', 'integer', 'min:1', 'max:99'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'cash_tendered' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
-            'total_amount' => ['required', 'numeric', 'min:0', 'max:100000'],
+            'total_amount' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:100000'],
             'operation_id' => ['required', 'string', 'min:16', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ]);
 
@@ -426,9 +427,7 @@ class StaffApiController extends Controller
                     $detergentId = null;
                 }
 
-                // Never trust client-side prices: flat services use the stored price,
-                // per-kg self-service must match a known rate × billable kg.
-                $subtotal = (float) $data['service_amount'];
+                $subtotal = 0.0;
                 $serviceId = $data['service_id'] ?? null;
                 if ($data['transaction_type'] === 'drop_off' && ! empty($data['service_id'])) {
                     $subtotal = (float) $service->base_price;
@@ -468,7 +467,11 @@ class StaffApiController extends Controller
                     }
                     $subtotal += (float) $det->unit_price * $detergentQty;
                 }
-                if (abs($subtotal - $total) > 0.01) {
+                $rate = DB::table('checkout_pricing')->where('id', 1)->lockForUpdate()->firstOrFail()->markup_percent;
+                $subtotalCents = (int) round($subtotal * 100);
+                $basisPoints = (int) round((float) $rate * 100);
+                $markupCents = intdiv($subtotalCents * $basisPoints + 5000, 10000);
+                if ($subtotalCents + $markupCents !== (int) round($total * 100)) {
                     throw ValidationException::withMessages([
                         'total_amount' => 'Total does not match current prices. Please refresh and try again.',
                     ]);
@@ -488,6 +491,7 @@ class StaffApiController extends Controller
                     'status' => ($purchaseOnly || $data['transaction_type'] === 'self_service') ? 'claimed' : 'pending',
                     'payment_status' => $payLater ? 'unpaid' : 'paid',
                     'subtotal' => $subtotal,
+                    'markup_percent' => $rate,
                     'total_amount' => $total,
                     'cash_tendered' => $payLater ? null : $cash,
                     'change_given' => $payLater ? null : $cash - $total,
@@ -614,7 +618,7 @@ class StaffApiController extends Controller
                 }
 
                 $auditWho = ['user_id' => Auth::id(), 'user_email' => Auth::user()?->email, 'ip' => request()->ip()];
-                $auditContext = ['order_id' => $txn->id, 'total' => (float) $txn->total_amount, 'type' => $txn->transaction_type];
+                $auditContext = ['order_id' => $txn->id, 'total' => (float) $txn->total_amount, 'markup_percent' => $rate, 'markup_amount' => $markupCents / 100, 'type' => $txn->transaction_type];
                 AuditLog::query()->create([
                     ...$auditWho,
                     'action' => 'order.created',

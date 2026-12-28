@@ -136,6 +136,9 @@ function receiptHtml(transaction, app) {
         line(item.name, item.pivot?.line_total ?? Number(item.pivot?.unit_price || 0) * Number(item.pivot?.quantity || 0));
         detail(`${item.pivot?.quantity || 0} × ${money(item.pivot?.unit_price)}`);
     });
+    if (Number(transaction.markup_percent) > 0) {
+        line('Markup (' + Number(transaction.markup_percent) + '%)', Number(transaction.total_amount) - Number(transaction.subtotal));
+    }
     (transaction.garment_types || []).forEach((garment) => detail(`${garment.name}: ${garment.pivot?.quantity || 0}`));
 
     return `<div class="receipt">

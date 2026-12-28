@@ -5,6 +5,7 @@ use App\Models\Service;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -14,7 +15,7 @@ function pricingPayload(array $overrides = []): array
     $service = Service::create(['name' => 'Wash', 'base_price' => 100, 'is_active' => true, 'requires_washer' => false, 'requires_dryer' => false]);
 
     return array_merge([
-        'operation_id' => (string) \Illuminate\Support\Str::uuid(),
+        'operation_id' => (string) Str::uuid(),
         'customer_id' => $customer->id,
         'transaction_type' => 'drop_off',
         'service_id' => $service->id,
@@ -49,4 +50,28 @@ it('rejects a self-service charge that does not match the machine rates', functi
             'cash_tendered' => 1,
         ]))
         ->assertStatus(422);
+});
+
+it('applies the owner markup once and preserves it for unpaid orders and retries', function () {
+    $owner = User::factory()->create(['role' => 'admin']);
+    $staff = User::factory()->create(['role' => 'staff']);
+    $url = '/ajax/admin/checkout-markup';
+    $this->actingAs($staff)->patchJson($url, ['markup_percent' => 25])->assertForbidden();
+    $this->actingAs($owner)->patchJson($url, ['markup_percent' => -1])->assertUnprocessable();
+    $this->patchJson($url, ['markup_percent' => 25.555])->assertUnprocessable();
+    $this->patchJson($url, ['markup_percent' => 25])->assertOk();
+
+    $payload = pricingPayload(['pay_later' => true, 'cash_tendered' => null]);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)
+        ->assertJsonValidationErrors('total_amount');
+    $payload['total_amount'] = 125;
+    $order = $this->postJson('/ajax/staff/transactions', $payload)->assertOk()
+        ->assertJsonPath('transaction.markup_percent', '25.00')
+        ->assertJsonPath('transaction.subtotal', '100.00')
+        ->assertJsonPath('transaction.payment_status', 'unpaid')->json('transaction.id');
+
+    $this->actingAs($owner)->patchJson($url, ['markup_percent' => 0])->assertOk();
+    $this->getJson('/ajax/admin/bootstrap')->assertOk()->assertJsonPath('metrics.markup_total', 25);
+    $this->actingAs($staff)->postJson('/ajax/staff/transactions', $payload)->assertOk()
+        ->assertJsonPath('transaction.id', $order)->assertJsonPath('transaction.total_amount', '125.00');
 });

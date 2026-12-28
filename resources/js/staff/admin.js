@@ -417,6 +417,7 @@ const ACTION_LABELS = {
     'user.updated': 'Updated user',
     'user.rejected': 'Rejected sign-up',
     'service.created': 'Added service',
+    'pricing.markup_updated': 'Changed checkout markup',
     'service.updated': 'Changed service prices',
     'machine.created': 'Added machine',
     'machine_rate.saved': 'Changed machine rate',
@@ -470,6 +471,19 @@ export function loadAudit(app, page = 1) {
 
 /** Manage Pricing table. */
 function renderServices(app, data) {
+    const input = app.querySelector('[data-checkout-markup]');
+    if (input && data.markup_percent != null) {
+        input.disabled = false;
+        input.value = data.markup_percent;
+        app.querySelector('[data-save-markup]').disabled = false;
+        app.querySelector('[data-active-markup]').textContent = Number(data.markup_percent) + '% active';
+        input.oninput = () => {
+            app.querySelector('[data-markup-preview]').textContent = input.validity.valid
+                ? 'For every ' + money(100) + ', the customer pays ' + money(100 + input.valueAsNumber)
+                : 'Enter a percentage with up to two decimal places.';
+        };
+        input.oninput();
+    }
     const rows = app.querySelector('[data-admin-service-rows]');
     if (!rows) return;
     const list = data.services || [];
@@ -1111,7 +1125,7 @@ function renderSummaryAnalytics(app, data) {
     set('[data-sum-expenses]', money(m.paid_expenses ?? m.period_expenses ?? 0));
     set('[data-sum-net]', money(m.cash_less_expenses ?? m.net ?? 0));
     set('[data-sum-cancelled]', String(m.cancelled_orders ?? 0));
-    set('[data-sum-sales-sub]', 'Orders recorded in this period');
+    set('[data-sum-sales-sub]', 'Includes ' + money(m.markup_total) + ' in markup');
     set('[data-sum-outstanding-sub]', `${(data.outstanding_payments || []).length} unpaid order${(data.outstanding_payments || []).length === 1 ? '' : 's'}`);
     set('[data-sum-expenses-sub]', 'Includes stock receipts');
     set('[data-sum-net-sub]', 'Cash collected − paid expenses');
@@ -2235,9 +2249,6 @@ export function handleAdminClick(t, e, ctx) {
         setVal('[data-service-id]', svc?.id ?? '');
         setVal('[data-service-name]', svc?.name ?? '');
         setVal('[data-svc-price]', svc?.base_price ?? '');
-        document.querySelector('[data-price-calculator]').open = false;
-        setVal('[data-process-cost]', '');
-        setVal('[data-price-markup]', '');
         setVal('[data-service-rate]', svc?.rate_per_kg ?? '');
         setVal('[data-service-active]', svc && !svc.is_active ? '0' : '1');
         const washer = svc?.requires_washer;
@@ -2252,20 +2263,22 @@ export function handleAdminClick(t, e, ctx) {
         hideModal('[data-service-modal]');
         return true;
     }
-    if (t.closest('[data-apply-price]')) {
-        const cost = document.querySelector('[data-process-cost]');
-        const markup = document.querySelector('[data-price-markup]');
-        for (const input of [cost, markup]) {
-            if (!input.value || !input.checkValidity()) {
-                input.focus();
-                input.reportValidity();
-                return true;
-            }
-        }
-        const price = document.querySelector('[data-svc-price]');
-        price.value = ((Math.round(cost.valueAsNumber * 100) + Math.round(markup.valueAsNumber * 100)) / 100).toFixed(2);
-        document.querySelector('[data-price-calculator]').open = false;
-        price.focus();
+    const saveMarkup = t.closest('[data-save-markup]');
+    if (saveMarkup) {
+        const input = app.querySelector('[data-checkout-markup]');
+        if (!input.reportValidity()) return true;
+        const rate = input.valueAsNumber;
+        openConfirm('Update checkout markup?', 'Apply ' + rate + '% to all new sales, including products? Existing orders keep their original total.', () => {
+            saveMarkup.disabled = true;
+            api('/ajax/admin/checkout-markup', { method: 'PATCH', body: JSON.stringify({ markup_percent: rate }) })
+                .then(() => {
+                    app._adminBootstrap.markup_percent = rate;
+                    renderServices(app, app._adminBootstrap);
+                    openNotice('Markup updated', 'Refresh open staff checkouts to use the new rate.', 'success');
+                })
+                .catch((ex) => openError('Update markup', ex))
+                .finally(() => { saveMarkup.disabled = false; });
+        });
         return true;
     }
 

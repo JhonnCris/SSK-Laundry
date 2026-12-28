@@ -257,7 +257,7 @@ class AdminApiController extends Controller
         $salesInRange = LaundryTransaction::query()
             ->where('status', '!=', 'cancelled')
             ->whereBetween('created_at', [$fromDate, $toDate])
-            ->get(['id', 'total_amount', 'created_at', 'transaction_type', 'service_id']);
+            ->get(['id', 'total_amount', 'subtotal', 'markup_percent', 'created_at', 'transaction_type', 'service_id']);
 
         $salesByDay = [];
         $cursor = $fromDate->copy()->startOfDay();
@@ -387,6 +387,7 @@ class AdminApiController extends Controller
                 'active_laundry' => $activeCount,
                 'status_breakdown' => $statusBreakdown,
                 'total_sales' => round($totalSales, 2),
+                'markup_total' => round($salesInRange->sum(fn (LaundryTransaction $sale): float => $sale->markup_percent > 0 ? $sale->total_amount - $sale->subtotal : 0), 2),
                 'cash_received' => round($cashReceived, 2),
                 'outstanding_payments' => round($outstandingTotal, 2),
                 'payments_collected_on_retrieval' => round($paymentsCollectedOnRetrieval, 2),
@@ -427,6 +428,7 @@ class AdminApiController extends Controller
             'inventory' => $inventory,
             'categories' => $categories,
             'services' => $services,
+            'markup_percent' => DB::table('checkout_pricing')->where('id', 1)->firstOrFail()->markup_percent,
             'restocks' => $restocks,
             'movements' => $movements,
             'archive_records' => InventoryAdjustment::archiveFeed(),
@@ -919,6 +921,22 @@ class AdminApiController extends Controller
         }
 
         return response()->json(['user' => $user]);
+    }
+
+    public function updateCheckoutMarkup(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'markup_percent' => ['required', 'numeric', 'decimal:0,2', 'between:0,999.99'],
+        ]);
+
+        return DB::transaction(function () use ($data): JsonResponse {
+            $pricing = DB::table('checkout_pricing')->where('id', 1);
+            $before = $pricing->lockForUpdate()->firstOrFail()->markup_percent;
+            $pricing->update($data);
+            $this->audit('pricing.markup_updated', ['previous_percent' => $before, 'markup_percent' => $data['markup_percent']]);
+
+            return response()->json($data);
+        });
     }
 
     /** @return array<string, mixed> */
