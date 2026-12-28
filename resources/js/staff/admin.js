@@ -320,6 +320,9 @@ const MACHINE_STATUS = {
     out_of_service: ['Out of service', 'is-bad'],
 };
 
+const machineNeedsAttention = (machine) =>
+    ['maintenance', 'out_of_service'].includes(machine.status) || Number(machine.remaining_maintenance_uses ?? 12) <= 1;
+
 /** Manage Machines table: KPI cards, search + type/status filters, 8 per page. */
 function renderMachines(app, data, { resetPage = false } = {}) {
     const all = data.machines || [];
@@ -329,10 +332,7 @@ function renderMachines(app, data, { resetPage = false } = {}) {
     };
     set('[data-mach-total]', all.length);
     set('[data-mach-types]', `${all.filter((m) => m.type === 'washer').length} washers · ${all.filter((m) => m.type === 'dryer').length} dryers`);
-    const needsAttention = (machine) =>
-        ['maintenance', 'out_of_service'].includes(machine.status) || Number(machine.remaining_maintenance_uses ?? 12) <= 1;
-
-    set('[data-mach-attention]', all.filter(needsAttention).length);
+    set('[data-mach-attention]', all.filter(machineNeedsAttention).length);
 
     const rows = app.querySelector('[data-admin-machine-rows]');
     if (!rows) return;
@@ -355,7 +355,7 @@ function renderMachines(app, data, { resetPage = false } = {}) {
             (!q || m.name.toLowerCase().includes(q)) &&
             (!type || m.type === type) &&
             (!status || m.status === status) &&
-            (!kpi || kpi === 'all' || (kpi === 'attention' && needsAttention(m)))
+            (!kpi || kpi === 'all' || (kpi === 'attention' && machineNeedsAttention(m)))
     );
 
     rows.innerHTML = list.length
@@ -405,6 +405,8 @@ function renderMovements(app, data, { resetPage = false } = {}) {
 }
 
 const ACTION_LABELS = {
+    'coins.collected': 'Coins collected',
+    'coins.sent_to_cashier': 'Coins sent to cashier',
     'inventory.receipt_recorded': 'Recorded receipt',
     'inventory.restocked': 'Added receipt to inventory',
     'inventory.receipt_voided': 'Voided receipt',
@@ -1387,6 +1389,21 @@ function deliverReport(app, report, format, data) {
             : report === 'expenses'
               ? buildExpensesReport(app, data)
               : buildFullReport(app, data, exportMeta(app, 'full'));
+    if (format === 'csv' && report === 'full') {
+        built.rows.push(
+            [],
+            H(['MACHINE ATTENTION', 'TYPE', 'SIZE', 'ATTENTION', 'AVAILABILITY', 'REMAINING USES', 'LIFETIME USES']),
+            ...(data.machines || []).filter(machineNeedsAttention).map((machine) => [
+                machine.name,
+                machine.type,
+                machine.size,
+                Number(machine.remaining_maintenance_uses ?? 12) === 0 ? 'Cleaning due' : Number(machine.remaining_maintenance_uses ?? 12) === 1 ? '1 use left' : machine.status,
+                machine.status,
+                Number(machine.remaining_maintenance_uses ?? 12),
+                Number(machine.lifetime_usage_count ?? 0),
+            ]),
+        );
+    }
     if (format === 'pdf') printReportPdf(REPORT_LABELS[report], built.name, built.rows);
     else downloadCsv(`${built.name}.csv`, built.rows);
 }
@@ -1583,7 +1600,7 @@ export function loadAdminBootstrap(app) {
                               const qty = r.quantity_received ?? '—';
                               const st = r.receipt_status || 'pending';
                               const badge = {
-                                  pending: ['Legacy pending', 'is-wait'],
+                                  pending: ['Needs review', 'is-wait'],
                                   partial: [`${r.stocked_quantity} of ${r.quantity_received} stocked`, 'is-wait'],
                                   stocked: ['In inventory', 'ready'],
                                   voided: ['Voided', 'is-bad'],
@@ -1611,7 +1628,7 @@ export function loadAdminBootstrap(app) {
             }
             const awaiting = data.metrics?.receipts_awaiting_stock ?? 0;
             const awaitingEl = app.querySelector('[data-admin-restock-sub]');
-            if (awaitingEl) awaitingEl.textContent = awaiting > 0 ? `${awaiting} legacy pending review` : 'Inventory updated automatically';
+            if (awaitingEl) awaitingEl.textContent = awaiting > 0 ? `${awaiting} awaiting review` : 'Inventory updated automatically';
             const spendEl = app.querySelector('[data-admin-month-spend]');
             if (spendEl && data.metrics) {
                 spendEl.textContent = money(data.metrics.receipts_spend ?? 0);
@@ -2218,6 +2235,9 @@ export function handleAdminClick(t, e, ctx) {
         setVal('[data-service-id]', svc?.id ?? '');
         setVal('[data-service-name]', svc?.name ?? '');
         setVal('[data-svc-price]', svc?.base_price ?? '');
+        document.querySelector('[data-price-calculator]').open = false;
+        setVal('[data-process-cost]', '');
+        setVal('[data-price-markup]', '');
         setVal('[data-service-rate]', svc?.rate_per_kg ?? '');
         setVal('[data-service-active]', svc && !svc.is_active ? '0' : '1');
         const washer = svc?.requires_washer;
@@ -2232,6 +2252,23 @@ export function handleAdminClick(t, e, ctx) {
         hideModal('[data-service-modal]');
         return true;
     }
+    if (t.closest('[data-apply-price]')) {
+        const cost = document.querySelector('[data-process-cost]');
+        const markup = document.querySelector('[data-price-markup]');
+        for (const input of [cost, markup]) {
+            if (!input.value || !input.checkValidity()) {
+                input.focus();
+                input.reportValidity();
+                return true;
+            }
+        }
+        const price = document.querySelector('[data-svc-price]');
+        price.value = ((Math.round(cost.valueAsNumber * 100) + Math.round(markup.valueAsNumber * 100)) / 100).toFixed(2);
+        document.querySelector('[data-price-calculator]').open = false;
+        price.focus();
+        return true;
+    }
+
     if (t.closest('[data-confirm-service]')) {
         e.preventDefault();
         const val = (sel) => document.querySelector(sel).value;

@@ -55,11 +55,15 @@ return new class extends Migration
         $categoryId = DB::table('inventory_categories')->where('name', 'Supply')->value('id')
             ?? DB::table('inventory_categories')->insertGetId(['name' => 'Supply', 'created_at' => $now, 'updated_at' => $now]);
         if (! DB::table('inventory_items')->where('name', 'LPG 50kg tank')->exists()) {
-            DB::table('inventory_items')->insert([
+            $lpg = [
                 'inventory_category_id' => $categoryId, 'name' => 'LPG 50kg tank', 'unit' => 'tank',
                 'unit_price' => 4550, 'quantity_on_hand' => 0, 'low_stock_threshold' => 1,
                 'created_at' => $now, 'updated_at' => $now,
-            ]);
+            ];
+            if (Schema::hasColumn('inventory_items', 'is_sellable')) {
+                $lpg['is_sellable'] = false;
+            }
+            DB::table('inventory_items')->insert($lpg);
         }
     }
 

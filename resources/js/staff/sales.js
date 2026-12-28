@@ -6,6 +6,48 @@ const saleDate = (value) => {
     return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
 };
 
+export function bindCoinForm(app) {
+    const form = app.querySelector('[data-coin-form]');
+    if (!form) return;
+
+    const inputs = [...form.querySelectorAll('[data-peso]')];
+    const button = form.querySelector('button');
+    const result = form.querySelector('[data-coin-result]');
+    const update = () => {
+        let pieces = 0;
+        let total = 0;
+        for (const input of inputs) {
+            const count = input.validity.valid ? Number(input.value) : 0;
+            const subtotal = count * Number(input.dataset.peso);
+            input.nextElementSibling.textContent = money(subtotal);
+            pieces += count;
+            total += subtotal;
+        }
+        form.querySelector('[data-coin-total]').textContent = pieces + ' pieces · ' + money(total);
+        button.disabled = !pieces || !form.checkValidity();
+    };
+    form.addEventListener('input', update);
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (button.disabled) return;
+        const direction = form.elements.direction.value;
+        const counts = Object.fromEntries(inputs.map((input) => [input.dataset.peso, Number(input.value)]));
+        const label = form.elements.direction.selectedOptions[0].textContent;
+        for (const control of form.elements) control.disabled = true;
+        result.textContent = 'Recording…';
+        try {
+            const saved = await api('/ajax/staff/coin-movements', { method: 'POST', body: JSON.stringify({ direction, counts }) });
+            result.textContent = label + ' · ' + saved.pieces + ' pieces · ' + money(saved.amount_php) + ' recorded.';
+            form.reset();
+        } catch (error) {
+            result.textContent = error.message;
+        } finally {
+            for (const control of form.elements) control.disabled = false;
+            update();
+        }
+    });
+}
+
 export function loadSales(app) {
     const rows = app.querySelector('[data-sale-rows]');
     if (!rows) return Promise.resolve();

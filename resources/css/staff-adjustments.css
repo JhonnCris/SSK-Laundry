@@ -2346,6 +2346,10 @@ button.outline-action:hover,
     gap: 10px;
     width: min(380px, calc(100vw - 32px));
 }
+@media (max-width: 800px) {
+    .toast-stack { top: 72px; }
+    .staff-app.sidebar-open ~ .toast-stack { z-index: 1; }
+}
 .toast {
     display: flex;
     align-items: flex-start;
@@ -3056,12 +3060,76 @@ button.outline-action:hover,
 
 /* Simplified logbook layout for older, less tech-savvy staff */
 .transaction-layout.logbook-layout {
+    --staff-input-border: #63776f;
     grid-template-columns: minmax(0, 1fr);
     max-width: none;
     gap: 16px;
 }
 .transaction-layout.logbook-layout .transaction-summary {
-    position: static;
+    min-width: 0;
+    scroll-margin-top: 76px;
+}
+.staff-app .logbook-layout :is(input:not([type="radio"], [type="checkbox"]), select, textarea),
+.staff-app .coin-card :is(input, select) {
+    border: 1px solid #63776f;
+}
+.staff-app .logbook-layout :is(input, select, textarea):focus-visible,
+.staff-app .coin-card :focus-visible {
+    outline: 3px solid #17644c;
+    outline-offset: 2px;
+}
+.checkout-jump {
+    display: none;
+}
+@media (min-width: 1100px) {
+    .transaction-layout.logbook-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(300px, 34%);
+    }
+    .transaction-layout.logbook-layout .transaction-summary {
+        max-height: calc(100dvh - 48px);
+        overflow-y: auto;
+    }
+}
+@media (max-width: 1099px) {
+    .staff-app .checkout-jump {
+        display: flex;
+        justify-content: space-between;
+        position: sticky;
+        top: 8px;
+        z-index: 1;
+        width: 100%;
+        margin-bottom: 12px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: #145640;
+        color: white;
+        font-weight: 700;
+    }
+    .transaction-layout.logbook-layout .transaction-summary {
+        position: static;
+    }
+}
+.coin-card {
+    margin-bottom: 16px;
+    padding: 18px;
+}
+.coin-card summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+.coin-card form, .coin-counts {
+    display: grid;
+    gap: 14px;
+    margin-top: 14px;
+}
+.coin-counts {
+    grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+}
+.coin-card :is(input, select) {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px;
+    border-radius: 8px;
 }
 .transaction-layout.logbook-layout .field-label,
 .transaction-layout.logbook-layout input,
@@ -3304,4 +3372,15 @@ button.outline-action,
     .profile-modal.admin-modal.receive-modal > .modal-actions :is(.save-button, .text-button) {
         min-height: 44px;
     }
+}
+
+[data-panel="transactions"] .page-intro .eyebrow {
+    color: var(--staff-text);
+}
+[data-panel="transactions"] #basket-tag-label small,
+[data-panel="transactions"] [data-basket-add] small {
+    color: var(--staff-muted);
+}
+[data-panel="transactions"] .summary-card [data-inline-change] {
+    color: #f7f6dd;
 }

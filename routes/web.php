@@ -72,6 +72,7 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->group(function () {
 */
 Route::middleware(['auth', 'verified', 'staff.access', 'throttle:120,1'])->prefix('ajax/staff')->group(function () {
     Route::get('bootstrap', [StaffApiController::class, 'bootstrap']);
+    Route::post('coin-movements', [StaffApiController::class, 'recordCoinMovement']);
     Route::post('transactions', [StaffApiController::class, 'saveTransaction']);
     Route::patch('transactions/{transaction}/status', [StaffApiController::class, 'updateStatus']);
     Route::post('transactions/{transaction}/machines', [StaffApiController::class, 'saveDropOffMachinePlan']);

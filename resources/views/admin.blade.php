@@ -494,7 +494,14 @@
         <p class="modal-hint">New prices apply to new orders only. Past orders keep what was charged.</p>
         <input type="hidden" data-service-id>
         <label class="modal-field">Name<input type="text" data-service-name maxlength="80" placeholder="e.g. Wash Only"></label>
-        <label class="modal-field">Drop-off price (₱)<input type="number" data-svc-price min="0" step="0.01"></label>
+        <label class="modal-field">Customer price including markup (₱)<input type="number" data-svc-price min="0" step="0.01"></label>
+        <details data-price-calculator>
+            <summary>Calculate from cost and markup</summary>
+            <label class="modal-field">Process cost (₱)<input type="number" data-process-cost min="0" step="0.01"></label>
+            <label class="modal-field">Add markup (₱)<input type="number" data-price-markup min="0" step="0.01"></label>
+            <button type="button" class="outline-action" data-apply-price>Use combined price</button>
+            <p>Only the customer price is saved. Separately sold items are added at checkout.</p>
+        </details>
         <label class="modal-field">Self-service rate per kg (₱) <small>(leave empty if not offered as self-service)</small><input type="number" data-service-rate min="0" step="0.01"></label>
         <label class="modal-field">Status
             <select data-service-active>
@@ -704,7 +711,7 @@
         <h2 id="admin-dialog-title-10">Add user</h2>
         <p class="modal-hint">Create a staff or admin account. They can sign in with this email and password.</p>
         <label class="modal-field">Name<input type="text" data-new-user-name placeholder="Full name"></label>
-        <label class="modal-field">Email<input type="email" data-new-user-email placeholder="name@ssklabadami.test"></label>
+        <label class="modal-field">Email<input type="email" data-new-user-email placeholder="name@example.com"></label>
         <label class="modal-field">Password<input type="password" data-new-user-password placeholder="Min 8 characters"></label>
         <label class="modal-field">Role
             <select data-new-user-role>

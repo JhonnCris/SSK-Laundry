@@ -6,6 +6,22 @@ import { api, qtyUnit } from './core.js';
 export function handleInventoryClick(t, e, ctx) {
     const { showModal, hideModal, openConfirm, openNotice, openError } = ctx;
 
+    const reportLowStock = t.closest('[data-report-low-stock]');
+    if (reportLowStock) {
+        e.preventDefault();
+        reportLowStock.disabled = true;
+        api(`/ajax/staff/inventory/${reportLowStock.dataset.reportLowStock}/notify-low`, { method: 'POST' })
+            .then((result) => {
+                openNotice('Low stock report', result.message, 'success');
+                ctx.loadStaffBootstrap?.();
+            })
+            .catch((error) => {
+                reportLowStock.disabled = false;
+                openError('Low stock report', error);
+            });
+        return true;
+    }
+
     const stockToggle = t.closest('[data-stock-toggle]');
     if (stockToggle) {
         e.preventDefault();
