@@ -132,6 +132,42 @@ function renderInventoryRows(app, data) {
     }
 }
 
+export function renderCustomerRows(app, data) {
+    const cr = app.querySelector('[data-customer-rows]');
+    const quickList = app.querySelector('[data-quick-customer-list]');
+    if (quickList) {
+        quickList.innerHTML = (data.customers || [])
+            .map((c) => `<option value="${esc(c.name)}"></option>`)
+            .join('');
+    }
+    if (cr) {
+        const list = data.customers || [];
+        cr.innerHTML = list.length
+            ? list
+                  .map((c) => {
+                      const name = c.name || '—';
+                      const phone = c.contact_number || '—';
+                      const email = c.email || '—';
+                      const orders = c.orders_count ?? 0;
+                      const last = c.last_service ? fmtDate(c.last_service) : '—';
+                      return `<div class="order-row" data-customer-row data-name="${esc(name.toLowerCase())}" data-contact="${esc((c.contact_number || '').toLowerCase())}" data-email="${esc((c.email || '').toLowerCase())}">
+                        <strong>${esc(name)}</strong>
+                        <span>${esc(phone)}</span>
+                        <span>${esc(email)}</span>
+                        <span>${orders}</span>
+                        <span>${last}</span>
+                        <span class="customer-actions">
+                          <button type="button" class="action-btn-primary" data-do-laundry="${c.id}" data-customer-name="${esc(name)}" data-customer-phone="${esc(c.contact_number || '')}" title="Start a laundry order">Do Laundry →</button>
+                          <button type="button" class="action-btn-secondary" data-edit-customer="${c.id}" data-customer-name="${esc(name)}" data-customer-phone="${esc(c.contact_number || '')}" data-customer-email="${esc(c.email || '')}" title="Edit phone or email">Edit</button>
+                        </span>
+                      </div>`;
+                  })
+                  .join('')
+            : '<div class="order-row"><span style="grid-column:1/-1">No customers yet. Click Add New Customer to begin.</span></div>';
+    }
+    paginate(cr);
+}
+
 export function renderStaffLists(app, data) {
     const q = app.querySelector('[data-queue-rows]');
     if (q) {
@@ -179,39 +215,7 @@ export function renderStaffLists(app, data) {
             : '<div class="order-row"><span style="grid-column:1/-1">No active laundry orders.</span></div>';
     }
 
-    const cr = app.querySelector('[data-customer-rows]');
-    const quickList = app.querySelector('[data-quick-customer-list]');
-    if (quickList) {
-        quickList.innerHTML = (data.customers || [])
-            .map((c) => `<option value="${esc(c.name)}"></option>`)
-            .join('');
-    }
-    if (cr) {
-        const list = data.customers || [];
-        cr.innerHTML = list.length
-            ? list
-                  .map((c) => {
-                      const name = c.name || '—';
-                      const phone = c.contact_number || '—';
-                      const email = c.email || '—';
-                      const orders = c.orders_count ?? 0;
-                      const last = c.last_service ? fmtDate(c.last_service) : '—';
-                      return `<div class="order-row" data-customer-row data-name="${esc(name.toLowerCase())}" data-contact="${esc((c.contact_number || '').toLowerCase())}" data-email="${esc((c.email || '').toLowerCase())}">
-                        <strong>${esc(name)}</strong>
-                        <span>${esc(phone)}</span>
-                        <span>${esc(email)}</span>
-                        <span>${orders}</span>
-                        <span>${last}</span>
-                        <span class="customer-actions">
-                          <button type="button" class="action-btn-primary" data-do-laundry="${c.id}" data-customer-name="${esc(name)}" data-customer-phone="${esc(c.contact_number || '')}" title="Start a laundry order">Do Laundry →</button>
-                          <button type="button" class="action-btn-secondary" data-edit-customer="${c.id}" data-customer-name="${esc(name)}" data-customer-phone="${esc(c.contact_number || '')}" data-customer-email="${esc(c.email || '')}" title="Edit phone or email">Edit</button>
-                        </span>
-                      </div>`;
-                  })
-                  .join('')
-            : '<div class="order-row"><span style="grid-column:1/-1">No customers yet. Click Add New Customer to begin.</span></div>';
-    }
-
+    renderCustomerRows(app, data);
     renderInventoryRows(app, data);
     const ar = app.querySelector('[data-archived-rows]');
     if (ar) {
@@ -225,7 +229,7 @@ export function renderStaffLists(app, data) {
 
     renderBaskets(app, data);
 
-    ['[data-queue-rows]', '[data-customer-rows]', '[data-archived-rows]', '[data-attendance-rows]'].forEach((sel) => paginate(app.querySelector(sel)));
+    ['[data-queue-rows]', '[data-archived-rows]', '[data-attendance-rows]'].forEach((sel) => paginate(app.querySelector(sel)));
 
     const fillSelect = (sel, items) => {
         if (!sel) return;

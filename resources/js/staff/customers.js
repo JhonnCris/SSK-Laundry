@@ -1,6 +1,7 @@
 /**
  * Manage Customer module
  */
+import { renderCustomerRows } from './bootstrap.js';
 import { api, paginate } from './core.js';
 
 export function getSelectedCustomer(app) {
@@ -142,7 +143,11 @@ export function handleCustomerClick(t, e, ctx) {
                     contact_number: c.contact_number,
                     email: c.email,
                 }, update);
-                ctx.loadStaffBootstrap?.();
+                const data = app._bootstrap;
+                if (data) {
+                    data.customers = [...(data.customers || []), c].sort((a, b) => a.name.localeCompare(b.name));
+                    renderCustomerRows(app, data);
+                }
             })
             .catch((ex) => {
                 const code = ex.body?.code;
