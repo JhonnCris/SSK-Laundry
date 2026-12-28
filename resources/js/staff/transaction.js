@@ -1032,8 +1032,8 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             update();
             return true;
         }
-        if (t.matches('[data-inline-payment-mode], [data-inline-payment-cash]')) {
-            update();
+        if (t.matches('[data-inline-payment-mode], [data-inline-payment-cash], [data-load-kg]')) {
+            update(true);
             return true;
         }
         if (t.matches('[data-plan-uses]')) {
@@ -1042,11 +1042,7 @@ export function createTransaction(app, { showModal, hideModal, openNotice, loadS
             update(true);
             return true;
         }
-        if (
-            t.matches('[data-load-kg]') ||
-            t.matches('[data-service-price]')
-        ) {
-            if (t.matches('[data-service-price]')) renderDropOffMachinePicker();
+        if (t.matches('[data-service-price]')) {
             update();
             return true;
         }
