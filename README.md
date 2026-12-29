@@ -1,12 +1,12 @@
 # SSK Laundry Hub Management System
 
-A staff member can record a load, assign a machine and follow the order through pickup. Managers can review stock and sales without counting older ledger entries as new orders.
+At the counter, staff record a load and assign a machine. They update the order as it moves from washing to pickup. The shop keeps older sales in a separate ledger so they don’t count toward today’s takings.
 
 [Follow a laundry order in the interactive walkthrough](https://jhonncrislerlazar.onrender.com/work/ssk-laundry/)
 
 ## What happens if the connection drops?
 
-A cashier submits an order, but the response never reaches the browser. Should the cashier submit it again? The tests in this project describe how the system distinguishes a retry from a new sale.
+The cashier clicks Save. The sale goes through, but the browser times out. When the cashier retries, the operation ID lets the app return the original sale. If the order details changed, the app returns HTTP 409 instead.
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,7 @@ flowchart TD
     D -->|No| F[Return HTTP 409]
 ```
 
-## Read the code
+## Where to check this
 
 - [Transaction retry tests](tests/Feature/TransactionIdempotencyTest.php) cover identical submissions and conflicting requests that reuse an operation ID.
 - [Database migration](database/migrations/2026_12_10_000002_add_idempotency_to_laundry_transactions_table.php) shows how the operation is stored.
@@ -25,9 +25,9 @@ flowchart TD
 
 ## Development
 
-This project uses PHP 8.2 or later, Laravel 12 and Pest. See [Composer dependencies](composer.json) and the [CI workflows](.github/workflows) for the project setup.
+[PHP 8.2+, Laravel 12 and Pest](composer.json) · [CI workflows](.github/workflows)
 
-With dependencies installed and a separate disposable testing database configured, run the retry checks from the repository root.
+Install the project dependencies and configure a separate test database. Then run the retry tests from the project root.
 
 ```sh
 php artisan test tests/Feature/TransactionIdempotencyTest.php
